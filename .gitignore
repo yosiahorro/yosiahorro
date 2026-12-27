@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.xlsx.tmp
+*.xlsx
+web/legal/
+__pycache__/

@@ -1,0 +1,194 @@
+// Servidor de YoSíAhorro: recibe solicitudes, guarda los documentos en privado, avisa por correo y muestra el panel.
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
+const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
+const CAMPOS = { contrato: ["dni-delante", "dni-detras", "factura"], negocio: ["factura"], llamada: [] };
+const NEGOCIOS = ["Bar o restaurante", "Tienda", "Oficina", "Taller", "Industria", "Comunidad", "Sin indicar"];
+
+class Fallo extends Error { constructor(estado, texto) { super(texto); this.estado = estado; } }
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+const huella = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
+const abierto = env => env.MODO === "prueba" || env.MODO === "real";
+
+export function ibanValido(v) {
+  if (!/^ES\d{22}$/.test(v)) return false;
+  let resto = 0;
+  for (const c of v.slice(4) + v.slice(0, 4)) resto = Number(String(resto) + parseInt(c, 36)) % 97;
+  return resto === 1;
+}
+// Reconoce el archivo por su contenido, no por lo que diga el navegador
+export function tipoReal(b) {
+  const t = String.fromCharCode(...b.slice(0, 16));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (t.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (t.startsWith("%PDF-")) return "application/pdf";
+  if (t.startsWith("RIFF") && t.slice(8, 12) === "WEBP") return "image/webp";
+  if (t.slice(4, 8) === "ftyp" && /^(heic|heix|hevc|mif1|msf1|heim|heis)/.test(t.slice(8, 12))) return "image/heic";
+  return null;
+}
+
+function valida(e) {
+  if (!e || typeof e !== "object" || !Object.hasOwn(CAMPOS, e.tipo)) throw new Fallo(400, "Solicitud no válida.");
+  if (e.acepta !== true) throw new Fallo(400, "Falta aceptar las condiciones.");
+  const txt = (k, max, obliga = false) => {
+    const v = typeof e[k] === "string" ? e[k].replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
+    if (v.length > max || (obliga && !v)) throw new Fallo(400, `Revisa el dato: ${k}.`);
+    return v;
+  };
+  const d = { oferta: txt("oferta", 160), comparativa: txt("comparativa", 240), telefono: txt("telefono", 9, true), texto: VERSION_TEXTO };
+  if (!(e.tipo === "contrato" ? /^[67]\d{8}$/ : /^[6-9]\d{8}$/).test(d.telefono)) throw new Fallo(400, "Revisa el teléfono.");
+  if (e.tipo !== "contrato") {
+    d.nombre = txt("nombre", 120, true);
+    if (e.tipo === "negocio") d.negocio = NEGOCIOS.includes(e.negocio) ? e.negocio : "Sin indicar";
+    return d;
+  }
+  if (!d.oferta) throw new Fallo(400, "Falta elegir una oferta.");
+  d.correo = txt("correo", 200, true); d.iban = txt("iban", 24, true); d.firmaNombre = txt("firmaNombre", 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.correo)) throw new Fallo(400, "Revisa el correo.");
+  if (!ibanValido(d.iban)) throw new Fallo(400, "Revisa el IBAN.");
+  const f = typeof e.firma === "string" ? e.firma : "";
+  if (f && (f.length > 400000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(f))) throw new Fallo(400, "Firma no válida.");
+  if (!f && d.firmaNombre.length < 5) throw new Fallo(400, "Falta la firma.");
+  d.firma = f;
+  return d;
+}
+
+async function borra(env, id) {
+  const { results } = await env.DB.prepare("SELECT clave FROM archivos WHERE solicitud = ?").bind(id).all();
+  if (results.length) await env.ARCHIVOS.delete(results.map(r => r.clave));
+  await env.DB.batch([env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
+}
+
+// El aviso no lleva nombre, teléfono, DNI ni cuenta: solo dice que hay algo nuevo y dónde verlo
+async function avisa(env, s) {
+  if (!env.AVISO_DESDE || !env.CORREO) return false;
+  const que = { contrato: "Quieren un contrato", llamada: "Piden una llamada", negocio: "Un negocio pide un estudio" }[s.tipo];
+  try {
+    await env.CORREO.send({ from: env.AVISO_DESDE, to: env.AVISO_PARA, subject: `${s.modo === "prueba" ? "[Prueba] " : ""}${que} en YoSíAhorro`,
+      text: `${que}.\n\nOferta: ${JSON.parse(s.datos).oferta || "sin elegir"}\n\nVer los datos en tu panel privado:\n${env.WEB}/panel/${s.id}\n` });
+    await env.DB.prepare("UPDATE solicitudes SET avisada = 1 WHERE id = ?").bind(s.id).run();
+    return true;
+  } catch (e) { console.error("aviso no enviado", s.id, e.message); return false; }
+}
+
+async function api(req, env, ctx, url) {
+  if (url.pathname === "/api/estado" && req.method === "GET") return json({ modo: abierto(env) ? env.MODO : "apagado" });
+  if (!abierto(env)) throw new Fallo(503, "Los formularios todavía no están abiertos.");
+  if (req.headers.get("origin") !== url.origin) throw new Fallo(403, "Petición no permitida.");
+  const p = url.pathname.split("/").slice(2);
+  if (p[0] !== "solicitudes") throw new Fallo(404, "No existe.");
+
+  if (p.length === 1 && req.method === "POST") {
+    const { success } = await env.LIMITE.limit({ key: req.headers.get("cf-connecting-ip") || "sin-ip" });
+    if (!success) throw new Fallo(429, "Has hecho muchas solicitudes seguidas. Espera un minuto.");
+    if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande.");
+    const e = await req.json().catch(() => null), d = valida(e), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos) VALUES (?, ?, ?, ?, ?, ?)").bind(id, e.tipo, env.MODO, Date.now(), await huella(token), JSON.stringify(d)).run();
+    return json({ id, token }, 201);
+  }
+
+  const s = p[1] && await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado = 'incompleta' AND creada > ?").bind(p[1], Date.now() - HORA).first();
+  if (!s || s.token !== await huella(req.headers.get("x-token") || "")) throw new Fallo(404, "La solicitud ha caducado. Vuelve a enviarla.");
+
+  if (p[2] === "archivos" && p.length === 4 && req.method === "PUT") {
+    const bytes = Number(req.headers.get("content-length"));
+    if (!CAMPOS[s.tipo].includes(p[3])) throw new Fallo(400, "Archivo no esperado.");
+    if (!(bytes > 0) || !req.body) throw new Fallo(400, "El archivo está vacío.");
+    if (bytes > MAX_ARCHIVO) throw new Fallo(413, "El archivo pesa más de 12 MB.");
+    const { n } = await env.DB.prepare("SELECT count(*) n FROM archivos WHERE solicitud = ?").bind(s.id).first();
+    if (n >= MAX_ARCHIVOS) throw new Fallo(400, "Demasiados archivos.");
+    let nombre = "documento"; try { nombre = decodeURIComponent(req.headers.get("x-nombre") || "").replace(/[^\p{L}\p{N} ._()-]/gu, "_").slice(-100) || nombre; } catch { }
+    const clave = `${s.id}/${crypto.randomUUID()}`;
+    // Se anota antes de subir: si algo falla a medias, la limpieza lo encuentra
+    await env.DB.prepare("INSERT INTO archivos (clave, solicitud, campo, nombre, tipo, bytes) VALUES (?, ?, ?, ?, '', ?)").bind(clave, s.id, p[3], nombre, bytes).run();
+    await env.ARCHIVOS.put(clave, req.body);
+    const o = await env.ARCHIVOS.get(clave, { range: { offset: 0, length: 16 } }), tipo = o && tipoReal(new Uint8Array(await o.arrayBuffer()));
+    if (!tipo) {
+      await env.ARCHIVOS.delete(clave); await env.DB.prepare("DELETE FROM archivos WHERE clave = ?").bind(clave).run();
+      throw new Fallo(415, `"${nombre}" no es una foto ni un PDF.`);
+    }
+    await env.DB.prepare("UPDATE archivos SET tipo = ? WHERE clave = ?").bind(tipo, clave).run();
+    return json({ ok: true });
+  }
+
+  if (p[2] === "fin" && p.length === 3 && req.method === "POST") {
+    const { results } = await env.DB.prepare("SELECT DISTINCT campo FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(s.id).all(), hay = results.map(r => r.campo);
+    if (s.tipo === "contrato" && !CAMPOS.contrato.every(c => hay.includes(c))) throw new Fallo(400, "Falta algún documento.");
+    if (s.tipo === "negocio" && JSON.parse(s.datos).oferta === "Estudio con factura" && !hay.length) throw new Fallo(400, "Falta la factura.");
+    await env.DB.prepare("UPDATE solicitudes SET estado = 'nueva', token = '' WHERE id = ?").bind(s.id).run();
+    ctx.waitUntil(avisa(env, s));
+    return json({ ok: true });
+  }
+  throw new Fallo(404, "No existe.");
+}
+
+// ---------- Panel privado ----------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+const fecha = t => new Date(t).toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "medium", timeStyle: "short" });
+const TIPO = { contrato: "Contrato", llamada: "Llamada", negocio: "Negocio" }, CAMPO = { "dni-delante": "DNI por delante", "dni-detras": "DNI por detrás", factura: "Factura" };
+const pagina = (titulo, cuerpo, status = 200) => new Response(`<!DOCTYPE html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(titulo)}</title><link rel="stylesheet" href="/letras/letras.css"><style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 Figtree,sans-serif;color:#052a1b;background:#fff}header{background:#1fe082;padding:18px max(4vw,16px);font:700 24px Gabarito,sans-serif}header a{color:inherit;text-decoration:none}main{max-width:980px;margin:auto;padding:26px 16px}h1{font:700 32px/1.1 Gabarito,sans-serif;margin:0 0 18px}
+ul{list-style:none;padding:0;margin:0}li a.f{display:grid;grid-template-columns:110px 1fr auto;gap:4px 16px;padding:16px 0;border-top:1px solid #cfe0d7;color:inherit;text-decoration:none}li a.f:hover{background:#e3fbee}.hecha{opacity:.55}dl{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:10px 18px}dt{color:#4a6458}dd{margin:0;overflow-wrap:anywhere}dd a{color:#087a45;font-weight:600}img{max-width:320px;width:100%;border:1px solid #cfe0d7;border-radius:8px}
+form{display:inline-block;margin:18px 10px 0 0}button{font:600 16px Figtree,sans-serif;min-height:46px;padding:8px 18px;border-radius:10px;border:1.5px solid #06402a;background:#06402a;color:#fff}.b{background:#fff;color:#b3261e;border-color:#b3261e}.av{background:#ffe27a;padding:10px 14px;border-radius:10px}@media(max-width:560px){li a.f{grid-template-columns:1fr}}</style><header><a href="/panel">YoSíAhorro, solicitudes</a></header><main>${cuerpo}</main></html>`,
+  { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "same-origin", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" } });
+
+let claves;
+export async function quien(req, env) {
+  if (!env.ACCESO_EQUIPO || !env.ACCESO_AUD) return null; // sin configurar, cerrado
+  const t = req.headers.get("cf-access-jwt-assertion"), emisor = `https://${env.ACCESO_EQUIPO}.cloudflareaccess.com`;
+  if (!t) return null;
+  claves ??= createRemoteJWKSet(new URL(`${emisor}/cdn-cgi/access/certs`));
+  try { return (await jwtVerify(t, claves, { issuer: emisor, audience: env.ACCESO_AUD })).payload.email || null; } catch { return null; }
+}
+
+export async function panel(req, env, url) {
+  const p = url.pathname.split("/").slice(2).filter(Boolean);
+  if (!p.length) {
+    const { results } = await env.DB.prepare("SELECT id, tipo, estado, modo, creada, datos FROM solicitudes WHERE estado <> 'incompleta' ORDER BY estado = 'hecha', creada DESC LIMIT 300").all();
+    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc(d.negocio || d.oferta)}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
+  }
+  const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta'").bind(p[0]).first();
+  if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel'>Volver</a></p>", 404);
+  if (req.method === "POST") {
+    if (req.headers.get("origin") !== url.origin) return pagina("No permitido", "<h1>No permitido</h1>", 403);
+    if (p[1] === "borrar") await borra(env, s.id);
+    else if (p[1] === "hecha") await env.DB.prepare("UPDATE solicitudes SET estado = CASE estado WHEN 'hecha' THEN 'nueva' ELSE 'hecha' END WHERE id = ?").bind(s.id).run();
+    return new Response(null, { status: 303, headers: { location: "/panel" } });
+  }
+  const { results: fs } = await env.DB.prepare("SELECT * FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(s.id).all();
+  if (p[1] === "archivo") {
+    const f = fs.find(x => x.clave === `${s.id}/${p[2]}`), o = f && await env.ARCHIVOS.get(f.clave);
+    if (!o) return pagina("No existe", "<h1>El archivo no existe</h1>", 404);
+    return new Response(o.body, { headers: { "content-type": f.tipo, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.campo + "-" + f.nombre)}`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  }
+  if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
+  const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
+  return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${fila("Nombre", esc(d.nombre))}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
+${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>
+<form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form><form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>`);
+}
+
+export async function limpia(env, ahora = Date.now()) {
+  const dias = Math.max(1, Number(env.DIAS) || 90);
+  const { results } = await env.DB.prepare("SELECT id FROM solicitudes WHERE (estado = 'incompleta' AND creada < ?) OR creada < ? LIMIT 200").bind(ahora - 24 * HORA, ahora - dias * 24 * HORA).all();
+  for (const { id } of results) await borra(env, id);
+  const { results: sin } = await env.DB.prepare("SELECT * FROM solicitudes WHERE estado = 'nueva' AND avisada = 0 LIMIT 20").all();
+  for (const s of sin) await avisa(env, s);
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    try {
+      if (url.pathname.startsWith("/api/")) return await api(req, env, ctx, url);
+      if (!await quien(req, env)) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
+      return await panel(req, env, url);
+    } catch (e) {
+      if (e instanceof Fallo) return json({ error: e.message }, e.estado);
+      console.error("error", url.pathname.split("/")[1], e.message);
+      return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
+    }
+  },
+  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); },
+};

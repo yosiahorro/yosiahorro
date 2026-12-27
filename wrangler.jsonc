@@ -1,0 +1,26 @@
+{
+  "name": "yosiahorro",
+  "main": "servidor/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./web", "binding": "ASSETS", "run_worker_first": ["/api/*", "/panel", "/panel/*"] },
+  // Archivos y datos, siempre dentro de la Unión Europea
+  "r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "yosiahorro-documentos", "jurisdiction": "eu" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "yosiahorro", "database_id": "PENDIENTE", "migrations_dir": "servidor/migraciones" }],
+  "send_email": [{ "name": "CORREO" }],
+  "ratelimits": [{ "name": "LIMITE", "namespace_id": "7101", "simple": { "limit": 10, "period": 60 } }],
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    // apagado: la web no envía nada. prueba: envía, y pide datos inventados. real: abierto a clientes.
+    "MODO": "apagado",
+    "AVISO_PARA": "ayuda.yosiahorro@gmail.com",
+    "AVISO_DESDE": "",
+    "WEB": "",
+    // Días que se guardan las solicitudes antes de borrarse solas
+    "DIAS": "90",
+    // Acceso al panel con Cloudflare Access. Sin estos dos datos, el panel no se abre.
+    "ACCESO_EQUIPO": "",
+    "ACCESO_AUD": ""
+  }
+}
