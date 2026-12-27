@@ -141,4 +141,7 @@ $('mv').onclick=()=>{$(MES.k==='luz'?'t-luz':'t-gas').checked=true;cambia();$('r
 fetch('api/estado').then(r=>r.ok?r.json():null).then(j=>{if(!j||!['prueba','real'].includes(j.modo))return;MODO=document.body.dataset.modo=j.modo;document.querySelectorAll('.ap').forEach(a=>{a.href='legal/privacidad.html';a.target='_blank'});document.querySelectorAll('.al').forEach(a=>{a.href='legal/aviso-legal.html';a.target='_blank'})}).catch(()=>{});
 cambia();pv();
 const carga=fetch('tarifas.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{D=j;$('act').textContent='Precios actualizados el '+j.actualizado.split('-').reverse().join('/')+'.';cambia();abre();mes();if(j.ejemplo)$('aviso').textContent='Las compañías y los precios son inventados, y nada de lo que escribas o adjuntes se envía ni se guarda.'}).catch(()=>{$('e').textContent='No se han podido cargar los precios. Recarga la página.';$('e').hidden=false});
+// Aviso del mercado: solo sale con el precio de hoy, tal cual lo publican OMIE y MIBGAS
+if(/yosiahorro|localhost/.test(location.hostname))fetch('/api/mercado').then(r=>r.ok?r.json():null).then(j=>{if(!j)return;const h=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date());
+ $('mer').innerHTML=[['luz','Luz hoy, OMIE'],['gas','Gas hoy, MIBGAS']].map(([k,t])=>{const x=j[k].find(v=>v[0]===h);return x?`<span><small>${t}</small><b>${nf(x[1])}</b><small>€/MWh</small></span>`:''}).join('');$('mercado').hidden=false}).catch(()=>{});
 }

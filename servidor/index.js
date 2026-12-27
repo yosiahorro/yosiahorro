@@ -1,5 +1,6 @@
 // Servidor de YoSíAhorro: recibe solicitudes, guarda los documentos en privado, avisa por correo y muestra el panel.
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { actualizaMercado, datosMercado } from "./mercado.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
 const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
@@ -74,6 +75,14 @@ async function avisa(env, s) {
 
 async function api(req, env, ctx, url) {
   if (url.pathname === "/api/estado" && req.method === "GET") return json({ modo: abierto(env) ? env.MODO : "apagado" });
+  if (url.pathname === "/api/mercado" && req.method === "GET") {
+    const clave = new Request(`${url.origin}/api/mercado`), copia = await caches.default.match(clave);
+    if (copia) return copia;
+    const r = json(await datosMercado(env));
+    r.headers.set("cache-control", "public, max-age=300");
+    ctx.waitUntil(caches.default.put(clave, r.clone()));
+    return r;
+  }
   if (!abierto(env)) throw new Fallo(503, "Los formularios todavía no están abiertos.");
   if (req.headers.get("origin") !== url.origin) throw new Fallo(403, "Petición no permitida.");
   const p = url.pathname.split("/").slice(2);
@@ -191,5 +200,5 @@ export default {
       return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
     }
   },
-  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); },
+  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(actualizaMercado(env)); },
 };
