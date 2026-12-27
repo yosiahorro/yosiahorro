@@ -2,6 +2,7 @@
 // El servidor prepara los correos cuando cambian los precios. Salen cuando la persona da su visto bueno en el panel.
 import { anual, anualFactura, consumoValido, slug } from "./calculo.js";
 import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, recogeBajas, sumaMeses } from "./correo.js";
+import { marcaSolicitud } from "./analisis.js";
 import { esc, fecha, pagina } from "./pagina.js";
 
 const DIA = 864e5;
@@ -160,6 +161,7 @@ export async function panelClientes(req, env, url, p) {
       const o = f.get("tarifa") === "igual" ? c.tarifa : (t[c.energia] || []).find(x => slug(x) === f.get("tarifa")), dia = String(f.get("dia"));
       if (!o || !/^\d{4}-\d\d-\d\d$/.test(dia) || Number.isNaN(Date.parse(dia)) || dia > sumaMeses(hoyES(), 3)) return pagina("Faltan datos", `<h1>Revisa la tarifa y el día del contrato</h1><p><a href="/panel/clientes/${c.id}">Volver</a></p>`, 400);
       await env.DB.prepare("UPDATE clientes SET estado = 'contratado', tarifa = ?, contratada = ?, permanencia = ?, consentimiento = ? WHERE id = ?").bind(JSON.stringify(o), dia, o.permanencia ? sumaMeses(dia, Number(o.permanencia)) : null, JSON.stringify({ ...c.consentimiento, vistas: vistas(t, c.energia) }), c.id).run();
+      await marcaSolicitud(env, c.consentimiento.solicitud, "contratado");
     }
     if (p[1] === "estado") await env.DB.prepare("UPDATE clientes SET estado = ? WHERE id = ?").bind(c.estado === "descartado" ? (c.contratada ? "contratado" : "interesado") : "descartado", c.id).run();
     if (p[1] === "consumo") {

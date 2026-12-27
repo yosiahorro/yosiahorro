@@ -3,6 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { actualizaMercado, datosMercado } from "./mercado.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
+import { anotaSolicitud, botones, caducaAnalisis, marcaNavegador, mide, panelAnalisis, resultadoDe, suelta, textoResultado, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
 import { esc, fecha, pagina } from "./pagina.js";
 import { buscaTarifa, enHtml, enTexto, titulo } from "./tarifa.js";
@@ -75,7 +76,7 @@ async function conTarifa(env, origen, e, d) {
 async function borra(env, id) {
   const { results } = await env.DB.prepare("SELECT clave FROM archivos WHERE solicitud = ?").bind(id).all();
   if (results.length) await env.ARCHIVOS.delete(results.map(r => r.clave));
-  await env.DB.batch([env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
+  await env.DB.batch([suelta(env, id), env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
 }
 
 // El aviso no lleva nombre, teléfono, DNI ni cuenta: solo dice que hay algo nuevo y dónde verlo
@@ -104,6 +105,7 @@ async function api(req, env, ctx, url) {
   if (!abierto(env)) throw new Fallo(503, "Los formularios todavía no están abiertos.");
   if (req.headers.get("origin") !== url.origin) throw new Fallo(403, "Petición no permitida.");
   const p = url.pathname.split("/").slice(2);
+  if (p[0] === "medir" && p.length === 1 && req.method === "POST") return mide(req, env, url.origin);
   if (p[0] !== "solicitudes") throw new Fallo(404, "No existe.");
 
   if (p.length === 1 && req.method === "POST") {
@@ -112,6 +114,7 @@ async function api(req, env, ctx, url) {
     if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande.");
     const e = await req.json().catch(() => null), d = valida(e), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID();
     if (!seguimiento(env)) delete d.avisos;
+    d.via = viaDe(req, e);
     await conTarifa(env, url.origin, e, d);
     await env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos) VALUES (?, ?, ?, ?, ?, ?)").bind(id, e.tipo, env.MODO, Date.now(), await huella(token), JSON.stringify(d)).run();
     return json({ id, token }, 201);
@@ -148,6 +151,7 @@ async function api(req, env, ctx, url) {
     await env.DB.prepare("UPDATE solicitudes SET estado = 'nueva', token = '' WHERE id = ?").bind(s.id).run();
     if (seguimiento(env)) await entra(env, url.origin, s);
     ctx.waitUntil(avisa(env, s));
+    ctx.waitUntil(anotaSolicitud(env, s).catch(x => console.error("análisis", x.message))); // si falla, la solicitud ya está guardada
     return json({ ok: true });
   }
   throw new Fallo(404, "No existe.");
@@ -182,11 +186,12 @@ export async function panel(req, env, url) {
   const p = url.pathname.split("/").slice(2).filter(Boolean);
   if (req.method === "POST" && req.headers.get("origin") !== url.origin) return pagina("No permitido", "<h1>No permitido</h1>", 403);
   if (p[0] === "clientes") return panelClientes(req, env, url, p.slice(1));
+  if (p[0] === "analisis") return panelAnalisis(req, env, url, p.slice(1));
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1));
   if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p);
   if (!p.length) {
-    const { results } = await env.DB.prepare("SELECT id, tipo, estado, modo, creada, datos FROM solicitudes WHERE estado <> 'incompleta' ORDER BY estado = 'hecha', creada DESC LIMIT 300").all();
-    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
+    const { results } = await env.DB.prepare("SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.datos, r.resultado FROM solicitudes s LEFT JOIN resultados r ON r.ref = s.id WHERE s.estado <> 'incompleta' ORDER BY s.estado = 'hecha', s.creada DESC LIMIT 300").all();
+    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.resultado && s.resultado !== "pendiente" ? `<br>${textoResultado(s.resultado)}` : s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
   }
   const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta'").bind(p[0]).first();
   if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel'>Volver</a></p>", 404);
@@ -201,10 +206,12 @@ export async function panel(req, env, url) {
     if (!o) return pagina("No existe", "<h1>El archivo no existe</h1>", 404);
     return new Response(o.body, { headers: { "content-type": f.tipo, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.campo + "-" + f.nombre)}`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
-  if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
+  if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer. En el análisis solo queda que hubo una solicitud, sin nada que la una a esta persona.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
+  let r = await resultadoDe(env, s.id); if (!r) { await anotaSolicitud(env, s); r = await resultadoDe(env, s.id); }
   return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${fila("Nombre", esc(d.nombre))}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
 ${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>${d.tarifa ? enHtml(d.tarifa) : ""}
+<h2>¿En qué acabó?</h2>${botones(r, "solicitud")}${d.avisos ? `<p class="s">Pidió avisos: si contrata, guarda también su tarifa en <a href="/panel/clientes">Clientes</a>.</p>` : ""}
 <form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form><form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>`);
 }
 
@@ -225,12 +232,12 @@ export default {
       if (url.pathname.startsWith("/oferta/")) return await compartida(env, ctx, url);
       if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
       if (!await quien(req, env)) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
-      return await panel(req, env, url);
+      return marcaNavegador(await panel(req, env, url));
     } catch (e) {
       if (e instanceof Fallo) return json({ error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}) }, e.estado);
       console.error("error", url.pathname.split("/")[1], e.message);
       return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
     }
   },
-  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(caducanComparativas(env)); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(bajasDeBrevo(env).then(() => preparaAvisos(env, env.WEB)).finally(() => enviaAprobados(env))); },
+  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(caducanComparativas(env).then(() => caducaAnalisis(env))); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(bajasDeBrevo(env).then(() => preparaAvisos(env, env.WEB)).finally(() => enviaAprobados(env))); },
 };

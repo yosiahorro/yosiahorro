@@ -10,7 +10,9 @@
   "r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "yosiahorro-documentos", "jurisdiction": "eu" }],
   "d1_databases": [{ "binding": "DB", "database_name": "yosiahorro", "jurisdiction": "eu", "database_id": "cca16b66-7077-4a32-83ca-2eea0df4fc34", "migrations_dir": "servidor/migraciones" }],
   "send_email": [{ "name": "CORREO" }],
-  "ratelimits": [{ "name": "LIMITE", "namespace_id": "7101", "simple": { "limit": 10, "period": 60 } }],
+  "ratelimits": [{ "name": "LIMITE", "namespace_id": "7101", "simple": { "limit": 10, "period": 60 } }, { "name": "LIMITE_MEDIR", "namespace_id": "7102", "simple": { "limit": 60, "period": 60 } }],
+  // Sin registro de cada petición: guardaría la dirección IP de las visitas. Los errores sí se registran
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   "triggers": { "crons": ["17 * * * *"] },
   "vars": {
     // apagado: la web no envía nada. prueba: envía, y pide datos inventados. real: abierto a clientes.

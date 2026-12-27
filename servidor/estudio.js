@@ -1,5 +1,6 @@
 // Estudio personalizado, solo en el panel. El cálculo y el PDF se hacen en el navegador.
 // En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días.
+import { anotaEstudio, quitaEstudio } from "./analisis.js";
 export const DIAS_COMPARATIVA = 7;
 const MAX = 400000, CLAVE = /^[a-z0-9-]{1,80}$/;
 const cab = { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" };
@@ -56,11 +57,12 @@ async function comparativas(req, env, p) {
     return json(results.map(r => ({ ...JSON.parse(r.datos), id: r.id, creada: r.creada, caduca: r.creada + PLAZO })));
   }
   if (p.length !== 2 || !/^[0-9a-f-]{36}$/.test(p[1])) return json({ error: "Comparativa no válida." }, 400);
-  if (req.method === "DELETE") { await env.DB.prepare("DELETE FROM comparativas WHERE id = ?").bind(p[1]).run(); return json({ ok: true }); }
+  if (req.method === "DELETE") { await quitaEstudio(env, p[1]); await env.DB.prepare("DELETE FROM comparativas WHERE id = ?").bind(p[1]).run(); return json({ ok: true }); }
   if (req.method !== "PUT") return json({ error: "No permitido." }, 405);
   if (!(Number(req.headers.get("content-length")) <= 12000)) return json({ error: "Comparativa no válida." }, 413);
   const c = comparativaValida(await req.json().catch(() => null)); if (!c) return json({ error: "No se ha podido guardar la comparativa." }, 400);
   await env.DB.prepare("INSERT INTO comparativas (id, creada, datos) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET datos = excluded.datos").bind(p[1], Date.now(), JSON.stringify(c)).run();
+  await anotaEstudio(env, p[1], c).catch(x => console.error("análisis", x.message));
   return json({ ok: true });
 }
 
