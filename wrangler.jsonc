@@ -28,7 +28,7 @@
     // Correo a clientes. Exige MODO "real", ENVIO_CLIENTES "si" y el secreto BREVO_CLAVE. Sin eso solo salen pruebas.
     // No usar Cloudflare para esto: su servicio de correo no admite correos comerciales.
     "ENVIO_CLIENTES": "no",
-    "BREVO_LISTO": "no",
+    "BREVO_LISTO": "si",
     "CORREO_CLIENTES": "hola@yosiahorro.com",
     // Acceso al panel con Cloudflare Access. Sin estos dos datos, el panel no se abre.
     "ACCESO_EQUIPO": "yosiahorro",
