@@ -20,3 +20,8 @@ El código empaquetado no cabe en una llamada del conector. Se sube como archivo
 ## Seguimiento de clientes
 
 `servidor/clientes.js` y `servidor/correo.js`. Con precios nuevos, la tarea de cada hora prepara los avisos y manda un resumen. Nada sale sin el visto bueno en /panel/avisos. A clientes de verdad solo se escribe con MODO "real", ENVIO_CLIENTES "si" y el secreto BREVO_CLAVE.
+
+## Estudio personalizado (/panel/estudio)
+
+Herramienta privada para hacer el estudio de un cliente en PDF o imagen. `servidor/estudio.js` sirve los archivos de `web/panel/` después de comprobar el acceso, porque `/panel/*` pasa antes por el servidor. Los datos del cliente no salen del navegador. Los logotipos de las compañías se guardan en la tabla `ajustes` de D1, con la clave `logo:<compañía>`. No hace falta ninguna migración.
+Las cuentas están en `web/panel/calculo.js`, que también usa el servidor. `web/app.js` lleva su propia copia: si cambian los impuestos, hay que cambiar los dos.

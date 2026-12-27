@@ -1,0 +1,152 @@
+// Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos.
+import { desglose, slug } from "./calculo.js";
+import { ent, eur, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
+
+const DIAS = 3; // duración de la oferta: siempre 3 días, salvo que la tarifa venza antes
+const $ = i => document.getElementById(i), todos = s => document.querySelectorAll(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+const k = () => document.querySelector("[name=k]:checked").value, vista = () => document.querySelector("[name=v]:checked").value;
+const num = i => { let s = $(i).value.trim().replace(/[€\s]/g, ""); if (!s) return null; if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); return /^\d+(\.\d+)?$/.test(s) ? +s : NaN; };
+const pon = (i, v) => { $(i).value = v == null ? "" : String(v).replace(".", ","); };
+const iso = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const larga = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), corta = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
+const marca = c => slug({ compania: c, tarifa: "" });
+
+let T = { luz: [], gas: [] }, LOGOS = {}, dibujos = {}, elegida = null, aMano = false, hasta = null, D = null, lienzo = null, fijas = null, turno = 0;
+class Falta extends Error { constructor(i, m) { super(m); this.i = i; } }
+const vivas = () => T[k()].filter(o => !o.hasta || o.hasta >= iso(new Date()));
+
+function dato(i, lo, hi, n, opcional) {
+  const v = num(i); if (v === null) { if (opcional) return null; throw new Falta(null, `Falta ${n}.`); }
+  if (!(v >= lo && v <= hi)) throw new Falta(i, `Revisa ${n}: debe estar entre ${nf(lo, lo % 1 ? 1 : 0)} y ${nf(hi, 0)}.`); return v;
+}
+function factura() {
+  const c = k() === "luz" ? { p1: dato("p1", .1, 15, "la potencia P1"), p2: dato("p2", .1, 15, "la potencia P2"), uno: $("uno").checked } : { fijo: 0, kwh: dato("kwh", 1, 50000, "el consumo") };
+  if (k() === "luz") { c.c1 = dato("c1", 0, 20000, c.uno ? "el consumo" : "el consumo P1"); c.c2 = c.uno ? 0 : dato("c2", 0, 20000, "el consumo P2"); c.c3 = c.uno ? 0 : dato("c3", 0, 20000, "el consumo P3"); if (!(c.c1 + c.c2 + c.c3)) throw new Falta("c1", "El consumo no puede ser cero."); }
+  c.dias = dato("dias", 1, 400, "el número de días"); c.total = dato("total", 1, 20000, "el total de la factura"); return c;
+}
+function oferta() {
+  const o = { compania: $("compania").value.trim(), tarifa: $("tarifa").value.trim(), factura: $("factura").value, duracion: dato("duracion", 0, 60, "los meses de precio fijo", true) ?? 0, permanencia: dato("permanencia", 0, 60, "la permanencia", true) ?? 0 };
+  if (!o.compania) throw new Falta(null, "Falta elegir la oferta.");
+  if (k() === "gas") return { ...o, fijo: dato("ofijo", 0, 1000, "el coste fijo de la oferta"), consumo: dato("ocon", 0, 2, "el precio de la energía") };
+  const e = [dato("oc1", 0, 2, "el precio de la energía"), dato("oc2", 0, 2, "el precio de la energía P2", true), dato("oc3", 0, 2, "el precio de la energía P3", true)];
+  if ((e[1] === null) !== (e[2] === null)) throw new Falta(e[1] === null ? "oc2" : "oc3", "Pon la energía en P1, P2 y P3, o solo en P1.");
+  return { ...o, potencia: [dato("op1", 0, 2, "el precio de la potencia P1"), dato("op2", 0, 2, "el precio de la potencia P2")], consumo: e[1] === null ? [e[0]] : e };
+}
+
+function plazo() {
+  const h = new Date(); h.setHours(12, 0, 0, 0); const f = new Date(h); f.setDate(f.getDate() + DIAS);
+  if (hasta && hasta < iso(f)) f.setTime(new Date(`${hasta}T12:00:00`).getTime());
+  const n = Math.round((f - h) / 864e5); return { corto: n > 1 ? `${n} días` : n === 1 ? "1 día" : "Solo hoy", fecha: corta(f), n };
+}
+function reune() {
+  const nombre = $("nombre").value.trim().replace(/\s+/g, " "); if (!nombre) throw new Falta(null, "Falta el nombre del cliente.");
+  const c = factura(), o = oferta(), luz = k() === "luz", nuevo = desglose(k(), c, o), anual = (c.total - nuevo.tot) * 365 / c.dias, pz = plazo();
+  const kwh = luz ? c.c1 + c.c2 + c.c3 : c.kwh, ip = dato("ipot", 0, 20000, luz ? "el importe de potencia" : "el importe del término fijo", true), ic = dato("icon", 0, 20000, "el importe de energía", true), antes = ip !== null && ic !== null;
+  if (antes && ip + ic >= c.total) throw new Falta("ipot", "La potencia y la energía suman más que el total. Pon los importes sin impuestos.");
+  const kv = v => nf(v, 4).replace(/(,\d\d)0+$/, "$1"), kw = v => nf(v, 2).replace(/,?0+$/, ""), est = luz && c.uno && o.consumo.length > 1, pot = luz ? (c.p1 === c.p2 ? kw(c.p1) : `${kw(c.p1)} y ${kw(c.p2)}`) : "";
+  // El último concepto cuadra los céntimos, para que la suma de la cuenta dé el total que se ve
+  const c2 = v => Math.round(v * 100) / 100, resto = (tot, ...x) => eur(c2(tot) - x.reduce((s, v) => s + c2(v), 0));
+  const cons = nf(kwh, kwh % 1 ? 1 : 0), lineas = [
+    { n: luz ? "Potencia" : "Término fijo", sub: luz ? `${pot} kW durante ${c.dias} días` : `${eur(o.fijo)} al mes`, v: eur(nuevo.pot), antes: antes && eur(ip) },
+    { n: "Energía", sub: o.consumo.length > 1 ? `${o.consumo.map(kv).join(" / ")} €/kWh` : `${cons} kWh a ${kv([].concat(o.consumo)[0])} €`, v: eur(nuevo.con), antes: antes && eur(ic) },
+    ...antes ? [{ n: "Impuestos y otros", v: resto(nuevo.tot, nuevo.pot, nuevo.con), antes: eur(c.total - ip - ic) }]
+      : [{ n: luz ? "Contador y bono social" : "Alquiler del contador", v: eur(nuevo.cont + nuevo.bono) }, { n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: eur(nuevo.esp) }, { n: "IVA del 21 %", v: resto(nuevo.tot, nuevo.pot, nuevo.con, nuevo.cont + nuevo.bono, nuevo.esp) }]];
+  return { nombre, o, nuevo, total: c.total, anual, mensual: anual / 12, plazo: pz, hoy: larga(new Date()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
+    base: `Calculado con los datos de tu factura: ${cons} kWh en ${c.dias} días${luz ? ` y ${pot} kW contratados` : ""}.`,
+    reparto: luz && !c.uno ? [["Punta", c.c1], ["Llano", c.c2], ["Valle", c.c3]].map(([n, v]) => ({ n, kwh: v })) : null,
+    nota: $("nota").value.trim(), gestor: $("gestor").value.trim(), telefono: $("telefono").value.trim(),
+    letra: `Ahorro estimado si gastas lo mismo todo el año${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} Impuestos de hoy incluidos. Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
+}
+
+function ofertas() {
+  let c = null; try { c = factura(); } catch { }
+  const l = vivas().map(o => ({ o, id: slug(o), ah: c && (c.total - desglose(k(), c, o).tot) * 365 / c.dias })); if (c) l.sort((a, b) => b.ah - a.ah);
+  if (!elegida && c && l[0]) elige(l[0].id);
+  const logo = n => { const m = marca(n), d = dibujos[m]; return `<i class="${d?.claro ? "os" : ""}">${d ? `<img alt="" src="${LOGOS[m]}">` : esc(n)}</i>`; }, foco = document.activeElement?.name === "o";
+  $("ofertas").innerHTML = `<legend hidden>Oferta</legend>` + l.map(({ o, id, ah }) => `<label><input type="radio" name="o" value="${id}"${elegida === id ? " checked" : ""}><span>${logo(o.compania)}<span><b>${esc(o.compania)}</b><small>${esc(o.tarifa)}</small></span>${ah == null ? "" : `<em class="${ah < 0 ? "no" : ""}">${ent(Math.abs(ah))} €<small>${ah < 0 ? "más" : "menos"} al año</small></em>`}</span></label>`).join("")
+    + `<label><input type="radio" name="o" value="*"${elegida === "*" ? " checked" : ""}><span><i>+</i><span><b>Otra oferta</b><small>Escribe tú los precios</small></span></span></label>`;
+  if (foco) document.querySelector("[name=o]:checked")?.focus();
+}
+function elige(id) {
+  elegida = id; aMano = false; const o = vivas().find(x => slug(x) === id);
+  hasta = o?.hasta || null; for (const i of ["compania", "tarifa"]) $(i).value = o?.[i] || "";
+  if (k() === "luz") { [0, 1].forEach(i => pon(`op${i + 1}`, o?.potencia[i])); [0, 1, 2].forEach(i => pon(`oc${i + 1}`, o?.consumo[i])); } else { pon("ofijo", o?.fijo); pon("ocon", o?.consumo); }
+  pon("duracion", o?.duracion ?? 12); pon("permanencia", o?.permanencia ?? 0); $("factura").value = [...$("factura").options].some(x => x.value === o?.factura) ? o.factura : "Electrónica o papel";
+  if (id === "*") $("ajuste").open = true;
+}
+function tipo() {
+  const l = k() === "luz", u = $("uno").checked; todos(".luz").forEach(e => e.hidden = !l); todos(".gas").forEach(e => e.hidden = l); if (l) todos(".c23").forEach(e => e.hidden = u);
+  $("bc1").className = `${u ? "w" : "t"} luz`; $("tc1").textContent = u ? "Consumo total (kWh)" : "Consumo P1 (kWh)"; $("tip").textContent = l ? "Importe de potencia (€)" : "Importe del término fijo (€)";
+}
+function zonaLogo() {
+  const n = $("compania").value.trim(), m = marca(n); $("blogo").hidden = !m; if (!m) return; const hay = !!LOGOS[m];
+  $("tlogo").textContent = hay ? `El logotipo de ${n} está guardado.` : `Falta el logotipo de ${n}. Mientras tanto, el estudio lleva solo su nombre.`; $("lsube").textContent = hay ? "Cambiar" : "Subir logotipo"; $("lquita").hidden = !hay;
+}
+
+async function pinta() {
+  const yo = ++turno; ofertas(); zonaLogo(); todos("[aria-invalid]").forEach(e => e.removeAttribute("aria-invalid")); $("e").hidden = true; $("nota-est").hidden = true;
+  let d = null, t1 = "Aquí verás el estudio", t2 = "";
+  try { d = reune(); if (d.anual < 1) { t1 = "Con esta oferta no ahorra"; t2 = d.anual <= -1 ? `Pagaría unos ${ent(-d.anual)} € más al año. Prueba con otra oferta.` : "Pagaría lo mismo que ahora. Prueba con otra oferta."; d = null; } }
+  catch (x) { if (!(x instanceof Falta)) throw x; t2 = x.message; if (x.i) { $(x.i).setAttribute("aria-invalid", "true"); $("e").textContent = x.message; $("e").hidden = false; } }
+  await listo; if (yo !== turno) return;
+  D = d; $("baja").disabled = $("comparte").disabled = !d; $("baja").textContent = vista() === "pdf" ? "Descargar PDF" : "Descargar imagen"; $("hoja").querySelector("canvas")?.remove(); $("vacio").hidden = !!d;
+  if (!d) { lienzo = null; $("v1").textContent = t1; $("v2").textContent = t2; return; }
+  lienzo = vista() === "pdf" ? pagina(d) : movil(d); lienzo.setAttribute("role", "img"); lienzo.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.`); $("hoja").append(lienzo);
+  const av = [d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
+}
+let espera; const luego = () => { clearTimeout(espera); espera = setTimeout(pinta, 180); };
+
+// Logotipos: se recortan los márgenes y se guardan como PNG
+function claro(im) {
+  const c = document.createElement("canvas"); c.width = 80; c.height = 40; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, 80, 40); const p = g.getImageData(0, 0, 80, 40).data; let n = 0, s = 0, vacio = 0;
+  for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 128) { n++; s += .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2]; } else vacio++; return n > 0 && vacio > 100 && s / n > 225;
+}
+async function carga(m) { const im = await imagen(LOGOS[m]); dibujos[m] = { im, claro: claro(im) }; }
+async function prepara(f) {
+  const u = URL.createObjectURL(f);
+  try {
+    const im = await imagen(u), w0 = im.naturalWidth || 900, h0 = im.naturalHeight || 450, e = 1200 / Math.max(w0, h0), k1 = f.type === "image/svg+xml" ? e : Math.min(1, e), c = document.createElement("canvas"), W = c.width = Math.max(1, Math.round(w0 * k1)), H = c.height = Math.max(1, Math.round(h0 * k1)), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, W, H);
+    const p = g.getImageData(0, 0, W, H).data, f0 = [...p.slice(0, 4)]; let a = W, b = H, x = -1, y = -1;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = (j * W + i) * 4; if (f0[3] < 10 ? p[q + 3] > 12 : Math.abs(p[q] - f0[0]) + Math.abs(p[q + 1] - f0[1]) + Math.abs(p[q + 2] - f0[2]) > 30) { if (i < a) a = i; if (i > x) x = i; if (j < b) b = j; if (j > y) y = j; } }
+    if (x < 0) throw new Error("El logotipo está en blanco."); // solo se recortan márgenes transparentes o blancos
+    if (f0[3] >= 10 && Math.min(f0[0], f0[1], f0[2]) < 240) { a = b = 0; x = W - 1; y = H - 1; }
+    for (const max of [800, 520, 320]) { const w = x - a + 1, h = y - b + 1, r = Math.min(1, max / Math.max(w, h)), d = document.createElement("canvas"); d.width = Math.max(1, w * r); d.height = Math.max(1, h * r); d.getContext("2d").drawImage(c, a, b, w, h, 0, 0, d.width, d.height); const s = d.toDataURL("image/png"); if (s.length < 380000) return s; }
+    throw new Error("El logotipo pesa demasiado. Prueba con otro archivo.");
+  } finally { URL.revokeObjectURL(u); }
+}
+async function pide(m, o) { let r; try { r = await fetch(`/panel/logos/${m}`, o); } catch { throw new Error("No hay conexión. Inténtalo otra vez."); } if (!r.ok || r.redirected) throw new Error((await r.json().catch(() => ({}))).error || "No se ha podido guardar. Recarga la página e inténtalo otra vez."); }
+async function conLogo(fn) { const n = $("compania").value.trim(), m = marca(n); let mal = ""; try { await fn(m); } catch (x) { mal = x.message === "imagen" ? "No se puede abrir ese archivo. Usa un PNG, JPG o SVG." : x.message; } await pinta(); if (mal) { $("tlogo").textContent = mal; } }
+$("logo").addEventListener("change", () => { const f = $("logo").files[0]; $("logo").value = ""; if (f) conLogo(async m => { const s = await prepara(f); await pide(m, { method: "PUT", body: s }); LOGOS[m] = s; await carga(m); }); });
+$("lquita").onclick = () => conLogo(async m => { await pide(m, { method: "DELETE" }); delete LOGOS[m]; delete dibujos[m]; });
+
+// Archivos
+async function archivo() {
+  const n = `Estudio de ahorro - ${D.nombre.replace(/[\\/:*?"<>|]/g, " ")}`;
+  if (vista() === "pdf") return new File([await pdf(lienzo, n, D.telefono)], `${n}.pdf`, { type: "application/pdf" });
+  return new File([await new Promise(r => lienzo.toBlob(r, "image/png"))], `${n}.png`, { type: "image/png" });
+}
+$("baja").onclick = async () => { const f = await archivo(), a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+$("comparte").onclick = async () => { try { await navigator.share({ files: [await archivo()] }); } catch (x) { if (x.name !== "AbortError") { $("e").textContent = "Tu navegador no deja compartirlo desde aquí. Descárgalo y adjúntalo."; $("e").hidden = false; } } };
+try { $("comparte").hidden = !navigator.canShare?.({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }); } catch { }
+
+$("f").addEventListener("input", e => {
+  if (e.target.name === "o" || e.target.name === "k" || e.target.id === "logo") return;
+  if (e.target.closest("#ajuste")) { aMano = elegida !== "*"; elegida ??= "*"; }
+  if (e.target.id === "gestor" || e.target.id === "telefono") try { localStorage.setItem(`ys-${e.target.id}`, e.target.value); } catch { }
+  luego();
+});
+$("f").addEventListener("change", e => { if (e.target.name === "o") { elige(e.target.value); pinta(); } if (e.target.name === "k") { elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; tipo(); pinta(); } });
+$("f").addEventListener("submit", e => e.preventDefault());
+$("uno").addEventListener("change", () => { const v = ["c1", "c2", "c3"].map(num); if ($("uno").checked && v.some(x => x > 0) && !v.some(Number.isNaN)) pon("c1", +v.reduce((a, b) => a + (b || 0), 0).toFixed(2)); else if ($("c2").value || $("c3").value) $("c1").value = ""; tipo(); luego(); });
+todos("[name=v]").forEach(r => r.addEventListener("change", pinta));
+const CLIENTE = ["nombre", "p1", "p2", "c1", "c2", "c3", "kwh", "dias", "total", "ipot", "icon", "nota"];
+const vacia = () => { for (const i of CLIENTE) $(i).value = ""; $("uno").checked = false; elegida = null; elige(null); elegida = null; $("ajuste").open = false; tipo(); };
+$("otro").onclick = () => { vacia(); pinta(); $("nombre").focus(); };
+$("ej").onclick = () => { vacia(); const v = k() === "luz" ? { nombre: "Cliente de ejemplo", p1: "4,6", p2: "4,6", c1: "80", c2: "65", c3: "115", dias: "30", total: "94,60" } : { nombre: "Cliente de ejemplo", kwh: "900", dias: "60", total: "119,50" }; for (const i in v) $(i).value = v[i]; pinta(); };
+
+const listo = (async () => {
+  const [marcaV, cerdito, t, l] = await Promise.all([imagen("/marca-verde.svg"), imagen("/cerdito.svg"), fetch("/tarifas.json", { cache: "no-cache" }).then(r => r.json()), fetch("/panel/logos").then(r => r.json()), medios()]);
+  fijas = { marca: marcaV, cerdito }; T = t; LOGOS = l; await Promise.all(Object.keys(LOGOS).map(m => carga(m).catch(() => delete LOGOS[m])));
+})();
+for (const i of ["gestor", "telefono"]) try { $(i).value = localStorage.getItem(`ys-${i}`) || ""; } catch { }
+tipo(); listo.then(pinta, () => { $("v1").textContent = "No se han podido cargar los precios"; $("v2").textContent = "Recarga la página."; });
