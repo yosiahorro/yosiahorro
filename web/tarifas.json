@@ -88,5 +88,54 @@
    ]
   }
  ],
- "gas": []
+ "gas": [
+  {
+   "compania": "Endesa",
+   "tarifa": "Gas Hogar",
+   "duracion": 12.0,
+   "permanencia": 0.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "peaje": "RL.1",
+   "fijo": 22.0,
+   "consumo": 0.0589
+  },
+  {
+   "compania": "Endesa",
+   "tarifa": "Gas Hogar",
+   "duracion": 12.0,
+   "permanencia": 0.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "peaje": "RL.2",
+   "fijo": 22.0,
+   "consumo": 0.06002
+  },
+  {
+   "compania": "Naturgy",
+   "tarifa": "Zen Casa",
+   "duracion": 12.0,
+   "permanencia": 0.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "peaje": "RL.1",
+   "fijo": 19.0,
+   "consumo": 0.0511
+  },
+  {
+   "compania": "Naturgy",
+   "tarifa": "Zen Casa",
+   "duracion": 12.0,
+   "permanencia": 0.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "peaje": "RL.2",
+   "fijo": 19.0,
+   "consumo": 0.057332
+  }
+ ]
 }
