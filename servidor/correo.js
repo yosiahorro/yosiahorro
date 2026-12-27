@@ -72,6 +72,14 @@ export async function envia(env, c, a, soloPrueba = false) {
   await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], replyTo: de, subject: asunto, htmlContent: m.html, textContent: m.texto, headers: cab });
 }
 
+// Correo para quien lleva la web, no para clientes. Sale por Brevo porque Cloudflare solo escribe a direcciones verificadas.
+// Si Brevo falla, va por Cloudflare a AVISO_PARA, el buzón donde acaban todas las direcciones.
+export async function enviaInterno(env, para, m) {
+  const de = { email: env.AVISO_DESDE, name: "YoSíAhorro" };
+  if (brevoListo(env)) try { return void await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], subject: m.asunto, htmlContent: m.html, textContent: m.texto }); } catch (e) { console.error("correo interno por Brevo", e.message); }
+  await env.CORREO.send({ from: de, to: env.AVISO_PARA, subject: m.asunto, text: m.texto, html: m.html });
+}
+
 // Quien se da de baja con el botón de su correo queda apuntado en Brevo, no aquí. Se recoge una vez al día.
 // Esta llamada también evita que Brevo desactive la clave, que caduca a los 90 días sin uso.
 export async function recogeBajas(env, borra) {

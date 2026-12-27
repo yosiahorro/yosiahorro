@@ -3,7 +3,7 @@ import { hoyES, sumaMeses } from "./correo.js";
 import { esc, pagina } from "./pagina.js";
 
 const MESES_GUARDADOS = 25, MINIMO = 30; // con menos casos no se enseña un porcentaje: cada persona lo movería demasiado
-const ORIGENES = { directa: "Directa o sin identificar", buscador: "Buscadores", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", whatsapp: "WhatsApp", youtube: "YouTube", linkedin: "LinkedIn", x: "X", ia: "Asistentes de IA", correo: "Correo", qr: "Código QR", compartida: "Oferta compartida", otra: "Otras webs", dentro: "Desde otra página tuya", tuya: "Tu propio dispositivo", panel: "Tu panel" };
+export const ORIGENES = { directa: "Directa o sin identificar", buscador: "Buscadores", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", whatsapp: "WhatsApp", youtube: "YouTube", linkedin: "LinkedIn", x: "X", ia: "Asistentes de IA", correo: "Correo", qr: "Código QR", compartida: "Oferta compartida", otra: "Otras webs", dentro: "Desde otra página tuya", tuya: "Tu propio dispositivo", panel: "Tu panel" };
 const DEL_VISITANTE = Object.keys(ORIGENES).filter(k => k !== "tuya" && k !== "panel");
 const PASOS = { contrato: ["empieza", "oferta", "empresa", "dni", "factura", "contacto", "iban", "firma", "aceptar"], llamada: ["empieza", "oferta", "nombre", "telefono", "correo", "aceptar"], estudio: ["empieza", "nombre", "telefono", "factura", "aceptar"] };
 const CAMPOS = ["empieza", "potencia", "fijo", "consumo", "dias", "total", "otros", "compara"];
@@ -152,7 +152,7 @@ function periodo(q, hoy) {
   return { p, hasta: hoy, desde: p === "todo" ? sumaMeses(hoy, -MESES_GUARDADOS) : p === "mes" ? `${hoy.slice(0, 8)}01` : masDias(hoy, 1 - Number(p)) };
 }
 
-async function lee(env, modo, { desde, hasta }) {
+export async function lee(env, modo, { desde, hasta }) {
   const entre = "dia BETWEEN ?2 AND ?3";
   const [m, d, r] = await env.DB.batch([
     env.DB.prepare(`SELECT evento, ambito, energia, detalle, origen, dispositivo, sum(n) n FROM medidas WHERE modo = ?1 AND ${entre} GROUP BY 1, 2, 3, 4, 5, 6`).bind(modo, desde, hasta),
