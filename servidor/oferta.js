@@ -2,10 +2,11 @@
 // Aquí solo llegan los totales anuales y su diferencia, que ya enseña la imagen. El consumo y la factura van detrás de la almohadilla,
 // que el navegador no manda al servidor. La vista previa (imagen y texto) se calcula con esos totales.
 
+import { slug } from "./calculo.js";
+
 const ANCHO = 1200, ALTO = 630, CORTE = 398;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const entero = n => String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, ".");
-const slug = o => (o.compania + " " + o.tarifa).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 export async function leeOferta(env, origen, codigo) {
   const m = /^(luz|gas)-(\d{1,6})-(\d{1,6})-(\d{1,6})-([a-z0-9-]{1,120})$/.exec(codigo);

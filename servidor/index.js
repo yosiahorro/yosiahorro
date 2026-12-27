@@ -2,6 +2,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { actualizaMercado, datosMercado } from "./mercado.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
+import { baja, caducan, entra, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
+import { esc, fecha, pagina } from "./pagina.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
 const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
@@ -39,6 +41,7 @@ function valida(e) {
     return v;
   };
   const d = { oferta: txt("oferta", 160), comparativa: txt("comparativa", 240), telefono: txt("telefono", 9, true), texto: VERSION_TEXTO };
+  if (e.tipo !== "negocio") d.avisos = validaAvisos(e); // null si no ha marcado la casilla
   if (!(e.tipo === "contrato" ? /^[67]\d{8}$/ : /^[6-9]\d{8}$/).test(d.telefono)) throw new Fallo(400, "Revisa el teléfono.");
   if (e.tipo !== "contrato") {
     d.nombre = txt("nombre", 120, true);
@@ -75,7 +78,7 @@ async function avisa(env, s) {
 }
 
 async function api(req, env, ctx, url) {
-  if (url.pathname === "/api/estado" && req.method === "GET") return json({ modo: abierto(env) ? env.MODO : "apagado" });
+  if (url.pathname === "/api/estado" && req.method === "GET") return json({ modo: abierto(env) ? env.MODO : "apagado", seguimiento: seguimiento(env) });
   if (url.pathname === "/api/mercado" && req.method === "GET") {
     const clave = new Request(`${url.origin}/api/mercado`), copia = await caches.default.match(clave);
     if (copia) return copia;
@@ -94,6 +97,7 @@ async function api(req, env, ctx, url) {
     if (!success) throw new Fallo(429, "Has hecho muchas solicitudes seguidas. Espera un minuto.");
     if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande.");
     const e = await req.json().catch(() => null), d = valida(e), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID();
+    if (!seguimiento(env)) delete d.avisos;
     await env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos) VALUES (?, ?, ?, ?, ?, ?)").bind(id, e.tipo, env.MODO, Date.now(), await huella(token), JSON.stringify(d)).run();
     return json({ id, token }, 201);
   }
@@ -127,6 +131,7 @@ async function api(req, env, ctx, url) {
     if (s.tipo === "contrato" && !CAMPOS.contrato.every(c => hay.includes(c))) throw new Fallo(400, "Falta algún documento.");
     if (s.tipo === "negocio" && JSON.parse(s.datos).oferta === "Estudio con factura" && !hay.length) throw new Fallo(400, "Falta la factura.");
     await env.DB.prepare("UPDATE solicitudes SET estado = 'nueva', token = '' WHERE id = ?").bind(s.id).run();
+    if (seguimiento(env)) await entra(env, url.origin, s);
     ctx.waitUntil(avisa(env, s));
     return json({ ok: true });
   }
@@ -148,15 +153,7 @@ async function compartida(env, ctx, url) {
 }
 
 // ---------- Panel privado ----------
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
-const fecha = t => new Date(t).toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "medium", timeStyle: "short" });
 const TIPO = { contrato: "Contrato", llamada: "Llamada", negocio: "Negocio" }, CAMPO = { "dni-delante": "DNI por delante", "dni-detras": "DNI por detrás", factura: "Factura" };
-const pagina = (titulo, cuerpo, status = 200) => new Response(`<!DOCTYPE html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(titulo)}</title><link rel="stylesheet" href="/letras/letras.css"><style>
-*{box-sizing:border-box}body{margin:0;font:16px/1.5 Figtree,sans-serif;color:#052a1b;background:#fff}header{background:#1fe082;padding:18px max(4vw,16px);font:700 24px Gabarito,sans-serif}header a{color:inherit;text-decoration:none}main{max-width:980px;margin:auto;padding:26px 16px}h1{font:700 32px/1.1 Gabarito,sans-serif;margin:0 0 18px}
-ul{list-style:none;padding:0;margin:0}li a.f{display:grid;grid-template-columns:110px 1fr auto;gap:4px 16px;padding:16px 0;border-top:1px solid #cfe0d7;color:inherit;text-decoration:none}li a.f:hover{background:#e3fbee}.hecha{opacity:.55}dl{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:10px 18px}dt{color:#4a6458}dd{margin:0;overflow-wrap:anywhere}dd a{color:#087a45;font-weight:600}img{max-width:320px;width:100%;border:1px solid #cfe0d7;border-radius:8px}
-form{display:inline-block;margin:18px 10px 0 0}button{font:600 16px Figtree,sans-serif;min-height:46px;padding:8px 18px;border-radius:10px;border:1.5px solid #06402a;background:#06402a;color:#fff}.b{background:#fff;color:#b3261e;border-color:#b3261e}.av{background:#ffe27a;padding:10px 14px;border-radius:10px}@media(max-width:560px){li a.f{grid-template-columns:1fr}}</style><header><a href="/panel">YoSíAhorro, solicitudes</a></header><main>${cuerpo}</main></html>`,
-  { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "same-origin", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" } });
-
 let claves;
 export async function quien(req, env) {
   if (!env.ACCESO_EQUIPO || !env.ACCESO_AUD) return null; // sin configurar, cerrado
@@ -168,6 +165,9 @@ export async function quien(req, env) {
 
 export async function panel(req, env, url) {
   const p = url.pathname.split("/").slice(2).filter(Boolean);
+  if (req.method === "POST" && req.headers.get("origin") !== url.origin) return pagina("No permitido", "<h1>No permitido</h1>", 403);
+  if (p[0] === "clientes") return panelClientes(req, env, url, p.slice(1));
+  if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1));
   if (!p.length) {
     const { results } = await env.DB.prepare("SELECT id, tipo, estado, modo, creada, datos FROM solicitudes WHERE estado <> 'incompleta' ORDER BY estado = 'hecha', creada DESC LIMIT 300").all();
     return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc(d.negocio || d.oferta)}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
@@ -175,7 +175,6 @@ export async function panel(req, env, url) {
   const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta'").bind(p[0]).first();
   if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel'>Volver</a></p>", 404);
   if (req.method === "POST") {
-    if (req.headers.get("origin") !== url.origin) return pagina("No permitido", "<h1>No permitido</h1>", 403);
     if (p[1] === "borrar") await borra(env, s.id);
     else if (p[1] === "hecha") await env.DB.prepare("UPDATE solicitudes SET estado = CASE estado WHEN 'hecha' THEN 'nueva' ELSE 'hecha' END WHERE id = ?").bind(s.id).run();
     return new Response(null, { status: 303, headers: { location: "/panel" } });
@@ -206,6 +205,7 @@ export default {
     const url = new URL(req.url);
     try {
       if (url.pathname.startsWith("/api/")) return await api(req, env, ctx, url);
+      if (url.pathname.startsWith("/baja/")) return await baja(req, env, url);
       if (url.pathname.startsWith("/oferta/")) return await compartida(env, ctx, url);
       if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
       if (!await quien(req, env)) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
@@ -216,5 +216,5 @@ export default {
       return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
     }
   },
-  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(actualizaMercado(env)); },
+  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(preparaAvisos(env, env.WEB)); },
 };

@@ -5,7 +5,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "routes": [{ "pattern": "yosiahorro.com", "custom_domain": true }],
-  "assets": { "directory": "./web", "binding": "ASSETS", "run_worker_first": ["/api/*", "/oferta/*", "/panel", "/panel/*"] },
+  "assets": { "directory": "./web", "binding": "ASSETS", "run_worker_first": ["/api/*", "/baja/*", "/oferta/*", "/panel", "/panel/*"] },
   // Archivos y datos, siempre dentro de la Unión Europea
   "r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "yosiahorro-documentos", "jurisdiction": "eu" }],
   "d1_databases": [{ "binding": "DB", "database_name": "yosiahorro", "jurisdiction": "eu", "database_id": "cca16b66-7077-4a32-83ca-2eea0df4fc34", "migrations_dir": "servidor/migraciones" }],
@@ -20,6 +20,11 @@
     "WEB": "https://yosiahorro.com",
     // Días que se guardan las solicitudes antes de borrarse solas
     "DIAS": "60",
+    // Seguimiento de clientes. Solo se abre con SEGUIMIENTO "si" y un plazo en MESES_SEGUIMIENTO.
+    "SEGUIMIENTO": "no",
+    "MESES_SEGUIMIENTO": "",
+    // Con "si", el botón del panel envía el correo al cliente. Exige el plan de pago de Cloudflare.
+    "ENVIO_CLIENTES": "no",
     // Acceso al panel con Cloudflare Access. Sin estos dos datos, el panel no se abre.
     "ACCESO_EQUIPO": "yosiahorro",
     "ACCESO_AUD": "931f092329a3e5889e709a7d46ac81fd80607807507059af0f02c611f6e2bbd2"
