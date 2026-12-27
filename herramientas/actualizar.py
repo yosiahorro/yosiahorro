@@ -2,7 +2,7 @@
 Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condiciones.json] [mes de los precios variables, AAAA-MM]
 
 tarifas.json es PÚBLICO. Los meses antes de avisar son internos: van solo al tercer archivo, que no se sube a GitHub ni a web/.
-Junto a él se escribe tarifas-panel.json, con las tarifas de negocio, de las que la web solo enseña las recomendadas,
+Junto a él se escribe tarifas-panel.json, con todas las tarifas para Estudios. La web lleva las de negocio 2.0TD y 3.0TD; de 6.1TD y gas de negocio, solo las recomendadas,
 y catalogo.json, con todas las tarifas vistas, también las retiradas: las que llevan No en Disponible, las vencidas y las que desaparecen de la hoja."""
 import sys, json, os, re, unicodedata, datetime as dt
 from openpyxl import load_workbook
@@ -125,14 +125,15 @@ for l in listas.values():
         if "mes" not in o and o.pop("motivo", ""): textos += 1
 if textos: avisos.append(f"{textos} textos de Comentario y Por qué es buena no se publican. La web escribe los motivos con los datos de cada tarifa")
 
-# Las recomendadas van aparte. De negocio solo se publican esas, con su peaje; las demás se quedan en privado/
+# Las recomendadas van aparte. De negocio llevan su peaje. El comparador usa 2.0TD y 3.0TD; en 6.1TD y gas de negocio la web lleva a pedir el estudio y sus tarifas se quedan en privado/
 marcadas = {k: list(dict.fromkeys(slug(o) for o in listas[h] if o.get("recomendada") and "mes" not in o)) for h, k in (("Luz hogar", "luz"), ("Gas hogar", "gas"))}
 negocio = [{k: v for k, v in o.items() if k not in ("recomendada", "motivo")} | (dict(energia="gas") if h == "Gas negocio" else dict(energia="luz", peaje=h.split()[-1])) for h, l in listas.items() if "negocio" in h for o in l if o.get("recomendada")]
 if nueva:
     for quien, x, n in (("hogar", sum(map(len, marcadas.values())), MAX_HOGAR), ("negocio", len({(o["peaje"] if o["energia"] == "luz" else "gas", slug(o)) for o in negocio}), MAX_NEGOCIO)):
         if x < n: avisos.append(f"En la web saldrán {x} ofertas destacadas de {quien}, de {n} posibles")
 sin = lambda l: [{k: v for k, v in o.items() if k != "recomendada"} for o in l]
-t = dict(video=video, actualizado=dt.date.today().isoformat(), ejemplo=False, luz=sin(listas["Luz hogar"]), gas=sin(listas["Gas hogar"]), destacadas=marcadas, destacadasNegocio=negocio)
+t = dict(video=video, actualizado=dt.date.today().isoformat(), ejemplo=False, luz=sin(listas["Luz hogar"]), gas=sin(listas["Gas hogar"]), destacadas=marcadas, destacadasNegocio=negocio,
+    negocio={c: [{k: v for k, v in o.items() if k not in ("recomendada", "motivo")} for o in listas[h]] for c, h in (("luz2", "Luz negocio 2.0TD"), ("luz3", "Luz negocio 3.0TD"))} if nueva else {})
 panel = dict(actualizado=t["actualizado"], luz=listas["Luz hogar"], gas=listas["Gas hogar"])
 # Lo que ya no viene en la hoja no se pierde: se queda en el catálogo, sin ofrecerse
 if privado and nueva:
