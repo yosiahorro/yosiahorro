@@ -28,3 +28,10 @@ Las tarifas del Excel, también las de negocio, salen de `/panel/precios`, detr�
 También se puede escribir una oferta a mano y guardarla en `ajustes` con la clave `oferta:<id>`: solo precios y condiciones. En 3.0TD y 6.1TD los excesos, la reactiva y el contador se copian de la factura y son iguales en la oferta.
 Las cuentas están en `web/panel/calculo.js`, que también usa el servidor. `web/app.js` lleva su propia copia: si cambian los impuestos, hay que cambiar los dos.
 El PDF tiene dos hojas: `pagina` (el ahorro) y `hojaCuentas` (precios y cuentas), en `web/panel/dibujo.js`. La imagen para el móvil es `movil`.
+
+## Análisis (/panel/analisis)
+
+`web/medir.js` cuenta los pasos que se dan en la web y los manda a `/api/medir`. No usa cookies ni guarda nada en el navegador, y nunca envía lo que se escribe. `servidor/analisis.js` suma contadores por día en `medidas` y apunta en `resultados` en qué acaba cada solicitud y cada estudio (migración 0005), sin nombre ni contacto. Al borrarse la solicitud o la copia del estudio, la fila pierde la referencia. Todo se borra a los 25 meses.
+Los navegadores que han abierto el panel llevan una cookie propia (`ys-panel`, solo para `/api`) y no cuentan como visitas.
+`medir.js` se apoya en los id de los formularios de `web/index.html`: si cambian, hay que cambiar también su lista `PASO`.
+Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocation_logs: false`, como en wrangler.jsonc. Con ese registro encendido, Cloudflare guardaría la dirección IP de cada visita.

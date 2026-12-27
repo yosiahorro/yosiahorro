@@ -120,7 +120,7 @@ async function reduce(f){if(!/^image\/(jpeg|png|webp)$/.test(f.type)||f.size<1.5
 async function pide(u,o){let r;try{r=await fetch(u,o)}catch{throw Error('No hay conexión. Comprueba internet e inténtalo otra vez.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(j.error||'No se ha podido enviar. Inténtalo dentro de unos minutos.'),{codigo:j.codigo});return j}
 async function manda(form,err,datos,archivos,bien){$(err).textContent='';if(MODO==='demo')return bien();const b=form.querySelector('button.p'),t=b.textContent;b.disabled=true;
  try{const fs=[];for(const[campo,f]of archivos){b.textContent='Preparando los documentos';const g=await reduce(f);if(g.size>LIM)throw Error(`"${f.name}" pesa demasiado. El máximo son 12 MB por archivo.`);fs.push([campo,g])}
-  b.textContent='Enviando';const{id,token}=await pide('api/solicitudes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(datos)}),h={'x-token':token};
+  b.textContent='Enviando';const{id,token}=await pide('api/solicitudes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...datos,via:self.medir?.via()})}),h={'x-token':token};
   for(const[i,[campo,f]]of fs.entries()){b.textContent=`Enviando documento ${i+1} de ${fs.length}`;await pide(`api/solicitudes/${id}/archivos/${campo}`,{method:'PUT',headers:{...h,'content-type':f.type||'application/octet-stream','x-nombre':encodeURIComponent(f.name).slice(0,300)},body:f})}
   b.textContent='Terminando';await pide(`api/solicitudes/${id}/fin`,{method:'POST',headers:h});bien()}
  catch(e){if(e.codigo==='oferta'){await recarga();$('eof').focus()}$(err).textContent=e.message}finally{b.disabled=false;b.textContent=t}}
