@@ -22,7 +22,7 @@ function luz(){const uno=$('uno').checked,[p1,p2]=leer(['p1','p2'],[[.1,15,'la p
  return{k:'luz',h,of,est:true,d,v:[p1,p2,cs[0],cs[1]||0,cs[2]||0,d,T,+uno],res:`${nf(k,0)} kWh en ${d} días, ${nf(p1)} y ${nf(p2)} kW, factura de ${eur(T)}`}}
 function gas(){const[F,k,d,T]=leer(['gf','gc','gd','gt'],[[0,1000,'el coste fijo'],[1,50000,'el consumo'],[1,400,'los días de factura'],[1,20000,'el total de la factura']]);
  const con=T/(1+IVA)-CONT.gas*d-HID*k-F;if(con<=0)throw new Fallo('gt','Con ese coste fijo y ese consumo, el total sale demasiado bajo. Revisa la factura.');
- const a=k/d*365,pj=$('pj').value||(a<=5000?'RL.1':a<=15000?'RL.2':'RL.3');
+ const a=k/d*365,pj=$('pj').value||(a<=5000?'RL.1':a<=15000?'RL.2':a<=50000?'RL.3':'RL.4');
  return{k:'gas',pj,h:total('gas',F,con,d,k),d,v:[F,k,d,T,+pj.slice(3)],of:vivas('gas').filter(o=>o.peaje===pj).map(o=>({o,...total('gas',o.fijo*12/365*d,k*o.consumo,d,k)})),res:`${nf(k,0)} kWh en ${d} días, peaje ${pj}${$('pj').value?'':' (calculado)'}, factura de ${eur(T)}`}}
 function graf(n,a,b,m){const x=a-b,z=Math.abs(x)<.005;return`<div><h4>${n}<b class="${x<0&&!z?'m':''}">${z?'Igual':eur(Math.abs(x))+(x>0?' menos':' más')}</b></h4><div class="b"><span>Ahora</span><i style="width:${a/m*100}%"></i><b>${eur(a)}</b></div><div class="b n"><span>Oferta</span><i style="width:${b/m*100}%"></i><b>${eur(b)}</b></div></div>`}
 const ent=n=>nf(Math.round(n),0),clave=(k,o)=>k+o.compania+o.tarifa;
