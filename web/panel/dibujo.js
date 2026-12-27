@@ -142,9 +142,12 @@ export function movil(d, escala = 1) {
   return P.c;
 }
 
+// toBlob puede tardar varios segundos en Chrome si la página está ocupada; toDataURL es inmediato
+export const bytes = (lienzo, tipo, calidad) => Uint8Array.from(atob(lienzo.toDataURL(tipo, calidad).split(",")[1]), c => c.charCodeAt(0));
+
 // PDF de una página con el dibujo dentro y, si hay teléfono, un enlace para llamar
-export async function pdf(lienzo, titulo, telefono) {
-  const jpg = new Uint8Array(await (await new Promise(r => lienzo.toBlob(r, "image/jpeg", .92))).arrayBuffer()), e = new TextEncoder(), W = 595.28, H = 841.89;
+export function pdf(lienzo, titulo, telefono) {
+  const jpg = bytes(lienzo, "image/jpeg", .92), e = new TextEncoder(), W = 595.28, H = 841.89;
   const hex = "FEFF" + [...titulo].flatMap(c => c.split("")).map(c => c.charCodeAt(0).toString(16).padStart(4, "0")).join(""), tel = (telefono || "").replace(/[^\d+]/g, ""), cont = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`;
   const uri = tel.length >= 9 ? `tel:${tel}` : "https://yosiahorro.com/", obj = ["<</Type/Catalog/Pages 2 0 R/Lang(es-ES)/ViewerPreferences<</DisplayDocTitle true>>>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R/Annots[7 0 R]>>`, `<</Length ${cont.length}>>stream\n${cont}\nendstream`, null, `<</Title<${hex}>>>`, `<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[36 8 270 46]/A<</S/URI/URI(${uri})>>>>`];
   const ps = [], pos = []; let n = 0; const pon = x => { const b = typeof x === "string" ? e.encode(x) : x; ps.push(b); n += b.length; };

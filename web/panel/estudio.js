@@ -1,6 +1,6 @@
 // Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos y las ofertas que se guardan.
 import { desglose, HIDPRO, sinIVA, slug } from "./calculo.js";
-import { ent, eur, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
+import { bytes, ent, eur, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
 
 const DIAS = 3; // duración de la oferta: siempre 3 días, salvo que la tarifa venza antes
 const $ = i => document.getElementById(i), todos = s => document.querySelectorAll(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
@@ -152,13 +152,13 @@ $("guarda").onclick = async () => {
 $("borra").onclick = async () => { const id = elegida; try { await pide(`ofertas/${id}`, { method: "DELETE" }); MIAS = MIAS.filter(o => o.id !== id); elegida = null; elige(null); elegida = null; await pinta(); aviso("Oferta borrada."); } catch (x) { aviso(x.message); } };
 
 // Archivos
-async function archivo() {
+function archivo() {
   const n = `Estudio de ahorro - ${D.nombre.replace(/[\\/:*?"<>|]/g, " ")}`;
-  if (vista() === "pdf") return new File([await pdf(lienzo, n, D.telefono)], `${n}.pdf`, { type: "application/pdf" });
-  return new File([await new Promise(r => lienzo.toBlob(r, "image/png"))], `${n}.png`, { type: "image/png" });
+  if (vista() === "pdf") return new File([pdf(lienzo, n, D.telefono)], `${n}.pdf`, { type: "application/pdf" });
+  return new File([bytes(lienzo, "image/png")], `${n}.png`, { type: "image/png" });
 }
-$("baja").onclick = async () => { const f = await archivo(), a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
-$("comparte").onclick = async () => { try { await navigator.share({ files: [await archivo()] }); } catch (x) { if (x.name !== "AbortError") { $("e").textContent = "Tu navegador no deja compartirlo desde aquí. Descárgalo y adjúntalo."; $("e").hidden = false; } } };
+$("baja").onclick = () => { const f = archivo(), a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+$("comparte").onclick = async () => { try { await navigator.share({ files: [archivo()] }); } catch (x) { if (x.name !== "AbortError") { $("e").textContent = "Tu navegador no deja compartirlo desde aquí. Descárgalo y adjúntalo."; $("e").hidden = false; } } };
 try { $("comparte").hidden = !navigator.canShare?.({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }); } catch { }
 
 $("f").addEventListener("input", e => {
