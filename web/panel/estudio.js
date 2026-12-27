@@ -1,4 +1,4 @@
-// Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos y las ofertas que se guardan.
+// Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos y las ofertas que se guardan y una copia de cada estudio descargado, durante 7 días.
 import { desglose, HIDPRO, sinIVA, slug } from "./calculo.js";
 import { bytes, ent, eur, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
 
@@ -13,7 +13,7 @@ const iso = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), St
 const larga = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), corta = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
 const marca = c => slug({ compania: c, tarifa: "" });
 
-let T = { luz: [], gas: [] }, LOGOS = {}, MIAS = [], dibujos = {}, elegida = null, aMano = false, hasta = null, D = null, lienzo = null, fijas = null, turno = 0;
+let T = { luz: [], gas: [] }, LOGOS = {}, MIAS = [], dibujos = {}, elegida = null, aMano = false, hasta = null, abierta = null, copia = null, D = null, lienzo = null, fijas = null, turno = 0;
 class Falta extends Error { constructor(i, m) { super(m); this.i = i; } }
 // Las tarifas de la web son de hogar: en negocios solo salen las ofertas guardadas
 const vivas = () => [...neg() ? [] : T[k()].filter(o => !o.hasta || o.hasta >= iso(new Date())).map(o => ({ ...o, id: slug(o) })), ...MIAS.filter(o => o.tipo === clase())];
@@ -48,15 +48,17 @@ function oferta() {
   return { ...o, potencia: [dato("op1", 0, 2, "el precio de la potencia P1"), dato("op2", 0, 2, "el precio de la potencia P2")], consumo: e[1] === null ? [e[0]] : e };
 }
 
+// Una comparativa reabierta conserva su fecha hasta que se cambia algo
+const dia = () => abierta ? new Date(`${abierta.fecha}T12:00:00`) : new Date();
 function plazo() {
-  const h = new Date(); h.setHours(12, 0, 0, 0); const f = new Date(h); f.setDate(f.getDate() + DIAS);
+  const h = dia(); h.setHours(12, 0, 0, 0); const f = new Date(h); f.setDate(f.getDate() + DIAS);
   if (hasta && hasta < iso(f)) f.setTime(new Date(`${hasta}T12:00:00`).getTime());
   const n = Math.round((f - h) / 864e5); return { corto: n > 1 ? `${n} días` : n === 1 ? "1 día" : "Solo hoy", fecha: corta(f), n };
 }
 function reune() {
   const nombre = $("nombre").value.trim().replace(/\s+/g, " "); if (!nombre) throw new Falta(null, neg() ? "Falta el nombre del negocio." : "Falta el nombre del cliente.");
-  const c = factura(), o = oferta(), luz = k() === "luz", nuevo = desglose(k(), c, o), pz = plazo(), s6 = seis(), sin = neg() && $("iva").value === "sin";
-  const total = sin ? sinIVA(c.total) : c.total; if (sin) nuevo.tot = nuevo.base; const anual = (total - nuevo.tot) * 365 / c.dias;
+  const c = factura(), o = oferta(), luz = k() === "luz", nuevo = desglose(k(), c, o), pz = plazo(), s6 = seis();
+  const total = c.total, anual = (total - nuevo.tot) * 365 / c.dias;
   const kwh = s6 ? c.kwh.reduce((a, b) => a + b, 0) : luz ? c.c1 + c.c2 + c.c3 : c.kwh, extra = nuevo.extra, ip = dato("ipot", 0, 500000, luz ? "el importe de potencia" : "el importe del término fijo", true), ic = dato("icon", 0, 500000, "el importe de energía", true), antes = ip !== null && ic !== null;
   if (antes && ip + ic + extra >= sinIVA(c.total)) throw new Falta("ipot", "Los importes de potencia y energía no cuadran con el total. Ponlos sin impuestos.");
   const kv = v => nf(v, 4).replace(/(,\d\d)0+$/, "$1"), kw = v => nf(v, 2).replace(/,?0+$/, ""), est = luz && c.uno && o.consumo.length > 1, pot = s6 ? (Math.min(...c.kw) === Math.max(...c.kw) ? kw(c.kw[0]) : `de ${kw(Math.min(...c.kw))} a ${kw(Math.max(...c.kw))}`) : luz ? (c.p1 === c.p2 ? kw(c.p1) : `${kw(c.p1)} y ${kw(c.p2)}`) : "";
@@ -67,19 +69,18 @@ function reune() {
     { n: "Energía", sub: s6 ? `${cons} kWh en ${c.kwh.filter(x => x > 0).length} periodos` : o.consumo.length > 1 ? `${o.consumo.map(kv).join(" / ")} €/kWh` : `${cons} kWh a ${kv([].concat(o.consumo)[0])} €`, v: eur(nuevo.con), antes: antes && eur(ic) },
     ...extra ? [{ n: c.exc && c.rea ? "Excesos y reactiva" : c.exc ? "Excesos de potencia" : "Energía reactiva", sub: "Igual que en tu factura", v: eur(extra), antes: antes && eur(extra) }] : [],
     ...antes ? [{ n: "Impuestos y otros", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra), antes: resto(total, ip, ic, extra) }]
-      : [{ n: luz ? "Contador y bono social" : "Alquiler del contador", v: eur(nuevo.cont + nuevo.bono) }, ...sin ? [{ n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra, nuevo.cont + nuevo.bono) }]
-        : [{ n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: eur(nuevo.esp) }, { n: "IVA del 21 %", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra, nuevo.cont + nuevo.bono, nuevo.esp) }]]];
-  return { nombre, o, nuevo, total, anual, negocio: neg(), iva: sin ? ", sin IVA" : "", mensual: anual / 12, plazo: pz, hoy: larga(new Date()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
+      : [{ n: luz ? "Contador y bono social" : "Alquiler del contador", v: eur(nuevo.cont + nuevo.bono) }, { n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: eur(nuevo.esp) }, { n: "IVA del 21 %", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra, nuevo.cont + nuevo.bono, nuevo.esp) }]];
+  return { nombre, o, nuevo, total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
     base: `Calculado con los datos de tu factura: ${cons} kWh en ${c.dias} días${luz ? ` y ${pot} kW contratados` : ""}.`,
     reparto: s6 ? (c.kwh.filter(x => x > 0).length > 1 ? c.kwh.map((v, i) => ({ n: `P${i + 1}`, kwh: v })).filter(r => r.kwh > 0) : null) : luz && !c.uno ? [["Punta", c.c1], ["Llano", c.c2], ["Valle", c.c3]].map(([n, v]) => ({ n, kwh: v })) : null,
     nota: $("nota").value.trim(), gestor: $("gestor").value.trim(), telefono: $("telefono").value.trim(),
-    letraCorta: `Ahorro estimado si gastas lo mismo todo el año. ${sin ? "Importes sin IVA." : "Impuestos incluidos."}`,
-    letra: `Ahorro estimado${s6 ? " a partir de una factura: en 3.0TD, los periodos cambian según el mes" : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${sin ? "Importes sin IVA." : "Impuestos de hoy incluidos."} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
+    letraCorta: `Ahorro estimado si gastas lo mismo todo el año. ${neg() ? "IVA y demás impuestos incluidos." : "Impuestos incluidos."}`,
+    letra: `Ahorro estimado${s6 ? " a partir de una factura: en 3.0TD, los periodos cambian según el mes" : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${neg() ? "IVA y demás impuestos de hoy incluidos." : "Impuestos de hoy incluidos."} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
 }
 
 function ofertas() {
-  const f = neg() && $("iva").value === "sin" ? sinIVA : x => x; let c = null; try { c = factura(); } catch { }
-  const l = vivas().map(o => ({ o, id: o.id, ah: c && f(c.total - desglose(k(), c, o).tot) * 365 / c.dias })); if (c) l.sort((a, b) => b.ah - a.ah);
+  let c = null; try { c = factura(); } catch { }
+  const l = vivas().map(o => ({ o, id: o.id, ah: c && (c.total - desglose(k(), c, o).tot) * 365 / c.dias })); if (c) l.sort((a, b) => b.ah - a.ah);
   if (!elegida && c && l[0]) elige(l[0].id);
   const logo = n => { const m = marca(n), d = dibujos[m]; return `<i class="${d?.claro ? "os" : ""}">${d ? `<img alt="" src="${LOGOS[m]}">` : esc(n)}</i>`; }, foco = document.activeElement?.name === "o";
   $("ofertas").innerHTML = `<legend hidden>Oferta</legend>` + l.map(({ o, id, ah }) => `<label><input type="radio" name="o" value="${id}"${elegida === id ? " checked" : ""}><span>${logo(o.compania)}<span><b>${esc(o.compania)}</b><small>${esc(o.tarifa)}${o.guardada ? `<br>Precios del ${corta(new Date(`${o.guardada}T12:00:00`))}` : ""}</small></span>${ah == null ? "" : `<em class="${ah < 0 ? "no" : ""}">${ent(Math.abs(ah))} €<small>${ah < 0 ? "más" : "menos"} al año</small></em>`}</span></label>`).join("")
@@ -113,7 +114,7 @@ async function pinta() {
   D = d; $("baja").disabled = $("comparte").disabled = !d; $("baja").textContent = vista() === "pdf" ? "Descargar PDF" : "Descargar imagen"; $("hoja").querySelector("canvas")?.remove(); $("vacio").hidden = !!d;
   if (!d) { lienzo = null; $("v1").textContent = t1; $("v2").textContent = t2; return; }
   lienzo = vista() === "pdf" ? pagina(d) : movil(d); lienzo.setAttribute("role", "img"); lienzo.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.`); $("hoja").append(lienzo);
-  const av = [d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
+  const av = [abierta && `Comparativa guardada el ${corta(dia())}. Si cambias algo, pasa a ser una nueva con fecha de hoy.`, d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
 }
 let espera; const luego = () => { clearTimeout(espera); espera = setTimeout(pinta, 180); };
 
@@ -140,6 +141,32 @@ async function conLogo(fn) { const n = $("compania").value.trim(), m = marca(n);
 $("logo").addEventListener("change", () => { const f = $("logo").files[0]; $("logo").value = ""; if (f) conLogo(async m => { const s = await prepara(f); await pide(`logos/${m}`, { method: "PUT", body: s }); LOGOS[m] = s; await carga(m); }); });
 $("lquita").onclick = () => conLogo(async m => { await pide(`logos/${m}`, { method: "DELETE" }); delete LOGOS[m]; delete dibujos[m]; });
 
+// Copias de los estudios hechos. Se guarda lo escrito en el formulario, no el dibujo
+let HECHAS = [];
+const lista = () => {
+  $("thechas").textContent = `Comparativas de los últimos 7 días (${HECHAS.length})`;
+  $("lhechas").innerHTML = HECHAS.map(h => `<li><span><b>${esc(h.nombre)}</b><small>${esc(h.oferta)}, ${ent(h.anual)} € al año<br>Se borra el ${corta(new Date(h.caduca))}</small></span><button type="button" data-abre="${h.id}" aria-label="Abrir la de ${esc(h.nombre)}">Abrir</button><button type="button" data-quita="${h.id}" aria-label="Borrar la de ${esc(h.nombre)}">Borrar</button></li>`).join("") || `<li>Todavía no hay ninguna.</li>`;
+};
+const campos = () => [...todos("#f input[id], #f select[id], #f textarea[id]")].filter(e => e.type !== "file");
+async function guardaCopia() {
+  if (abierta) return; // ya está guardada
+  const c = { nombre: D.nombre, oferta: [D.o.compania, D.o.tarifa].filter(Boolean).join(", "), anual: D.anual, fecha: iso(new Date()), hasta, campos: { s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "*", mano: aMano ? "1" : "", ...Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) } };
+  // La misma comparativa descargada dos veces, en PDF y en imagen, se guarda una sola vez
+  const firma = JSON.stringify(c); if (copia?.firma === firma) return; const id = crypto.randomUUID(); copia = { firma, id };
+  try { await pide(`comparativas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: firma }); const t = Date.now(); HECHAS.unshift({ ...c, id, creada: t, caduca: t + 7 * 864e5 }); lista(); $("copia").textContent = "Copia guardada en tu panel durante 7 días."; }
+  catch (x) { copia = null; $("copia").textContent = `El estudio está hecho, pero la copia no se ha guardado. ${x.message}`; }
+}
+function abre(h) {
+  vacia(); const c = h.campos; document.querySelector(`[name=s][value="${c.s === "negocio" ? "negocio" : "hogar"}"]`).checked = true; document.querySelector(`[name=k][value="${c.k === "gas" ? "gas" : "luz"}"]`).checked = true;
+  for (const e of campos()) if (typeof c[e.id] === "string") { if (e.type === "checkbox") e.checked = c[e.id] === "1"; else e.value = c[e.id]; }
+  hasta = h.hasta; aMano = c.mano === "1"; abierta = h; elegida = vivas().some(o => o.id === c.o) ? c.o : "*"; tipo(); $("hechas").open = false; pinta(); document.querySelector(".ver").scrollIntoView({ block: "nearest" });
+}
+$("lhechas").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return; const id = b.dataset.abre || b.dataset.quita, h = HECHAS.find(x => x.id === id); $("ehechas").textContent = "";
+  if (b.dataset.abre) return abre(h);
+  try { await pide(`comparativas/${id}`, { method: "DELETE" }); HECHAS = HECHAS.filter(x => x.id !== id); if (copia?.id === id) copia = null; if (abierta?.id === id) { abierta = null; pinta(); } lista(); $("ehechas").textContent = "Comparativa borrada."; } catch (x) { $("ehechas").textContent = x.message; }
+});
+
 // Ofertas escritas a mano: se guardan sin ningún dato del cliente
 const aviso = t => { $("tguarda").textContent = t; };
 $("guarda").onclick = async () => {
@@ -157,11 +184,12 @@ function archivo() {
   if (vista() === "pdf") return new File([pdf(lienzo, n, D.telefono)], `${n}.pdf`, { type: "application/pdf" });
   return new File([bytes(lienzo, "image/png")], `${n}.png`, { type: "image/png" });
 }
-$("baja").onclick = () => { const f = archivo(), a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
-$("comparte").onclick = async () => { try { await navigator.share({ files: [archivo()] }); } catch (x) { if (x.name !== "AbortError") { $("e").textContent = "Tu navegador no deja compartirlo desde aquí. Descárgalo y adjúntalo."; $("e").hidden = false; } } };
+$("baja").onclick = () => { const f = archivo(), a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); guardaCopia(); };
+$("comparte").onclick = async () => { const f = archivo(); guardaCopia(); try { await navigator.share({ files: [f] }); } catch (x) { if (x.name !== "AbortError") { $("e").textContent = "Tu navegador no deja compartirlo desde aquí. Descárgalo y adjúntalo."; $("e").hidden = false; } } };
 try { $("comparte").hidden = !navigator.canShare?.({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }); } catch { }
 
 $("f").addEventListener("input", e => {
+  if (e.target.id !== "gestor" && e.target.id !== "telefono" && e.target.id !== "logo") abierta = null;
   if (["o", "k", "s"].includes(e.target.name) || ["logo", "peaje"].includes(e.target.id)) return;
   if (e.target.closest("#ajuste")) { aMano = elegida !== "*"; elegida ??= "*"; }
   if (e.target.id === "gestor" || e.target.id === "telefono") try { localStorage.setItem(`ys-${e.target.id}`, e.target.value); } catch { }
@@ -172,14 +200,14 @@ $("f").addEventListener("submit", e => e.preventDefault());
 $("uno").addEventListener("change", () => { const v = ["c1", "c2", "c3"].map(num); if ($("uno").checked && v.some(x => x > 0) && !v.some(Number.isNaN)) pon("c1", +v.reduce((a, b) => a + (b || 0), 0).toFixed(2)); else if ($("c2").value || $("c3").value) $("c1").value = ""; tipo(); luego(); });
 todos("[name=v]").forEach(r => r.addEventListener("change", pinta));
 const CLIENTE = ["nombre", "p1", "p2", "c1", "c2", "c3", "kwh", "dias", "total", "ipot", "icon", "nota", "exc", "rea", "cont", ...SEIS.flatMap(i => [`kw${i}`, `kh${i}`])];
-const vacia = () => { $("pro").checked = false; for (const i of CLIENTE) $(i).value = ""; $("uno").checked = false; elegida = null; elige(null); elegida = null; $("ajuste").open = false; tipo(); };
+const vacia = () => { abierta = null; $("pro").checked = false; for (const i of CLIENTE) $(i).value = ""; $("uno").checked = false; elegida = null; elige(null); elegida = null; $("ajuste").open = false; tipo(); };
 $("otro").onclick = () => { vacia(); pinta(); $("nombre").focus(); };
 $("ej").onclick = () => { vacia(); const v = seis() ? { nombre: "Restaurante de ejemplo", kw1: "20", kw2: "20", kw3: "20", kw4: "20", kw5: "20", kw6: "25", kh1: "980", kh2: "1240", kh6: "1130", dias: "31", total: "940,50", exc: "18,40", rea: "0", cont: "12,30" }
   : k() === "luz" ? { nombre: "Cliente de ejemplo", p1: "4,6", p2: "4,6", c1: "80", c2: "65", c3: "115", dias: "30", total: "94,60" } : { nombre: neg() ? "Negocio de ejemplo" : "Cliente de ejemplo", kwh: neg() ? "6000" : "900", dias: "60", total: neg() ? "610,00" : "119,50" }; for (const i in v) $(i).value = v[i]; pinta(); };
 
 const listo = (async () => {
-  const [marcaV, cerdito, t, l, m] = await Promise.all([imagen("/marca-verde.svg"), imagen("/cerdito.svg"), fetch("/tarifas.json", { cache: "no-cache" }).then(r => r.json()), fetch("/panel/logos").then(r => r.json()), fetch("/panel/ofertas").then(r => r.json()), medios()]);
-  fijas = { marca: marcaV, cerdito }; T = t; LOGOS = l; MIAS = m; await Promise.all(Object.keys(LOGOS).map(m => carga(m).catch(() => delete LOGOS[m])));
+  const [marcaV, cerdito, t, l, m, h] = await Promise.all([imagen("/marca-verde.svg"), imagen("/cerdito.svg"), fetch("/tarifas.json", { cache: "no-cache" }).then(r => r.json()), fetch("/panel/logos").then(r => r.json()), fetch("/panel/ofertas").then(r => r.json()), fetch("/panel/comparativas").then(r => r.json()), medios()]);
+  fijas = { marca: marcaV, cerdito }; T = t; LOGOS = l; MIAS = m; HECHAS = h; lista(); await Promise.all(Object.keys(LOGOS).map(m => carga(m).catch(() => delete LOGOS[m])));
 })();
 for (const i of ["gestor", "telefono"]) try { $(i).value = localStorage.getItem(`ys-${i}`) || ""; } catch { }
 tipo(); listo.then(pinta, () => { $("v1").textContent = "No se han podido cargar los precios"; $("v2").textContent = "Recarga la página."; });

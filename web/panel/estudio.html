@@ -23,6 +23,7 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 .lb{position:relative;display:inline-grid;place-items:center}.lb input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .logo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;background:#e3fbee;border-radius:12px;padding:12px 14px}.logo p{flex:1 1 180px;font-size:15px}
 :focus-visible,label:has(:focus-visible)>span,.lb:has(:focus-visible){outline:3px solid #087a45;outline-offset:2px}
+#lhechas{list-style:none;margin:0;padding:0}#lhechas li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;border-top:1px solid #cfe0d7;padding:10px 0}#lhechas span{line-height:1.35;overflow-wrap:anywhere}#lhechas small{display:block;color:#4a6458;font-size:14px}#lhechas button{min-height:44px;padding:6px 13px;font-size:15px}
 .ver{position:sticky;top:16px;background:#eef3f0;border-radius:18px;padding:18px}.barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.barra .seg{margin:0 auto 0 0;background:#fff;width:270px;max-width:100%}
 #hoja{margin-top:16px;display:grid;place-items:center;min-height:min(62vh,560px)}#hoja canvas{display:block;max-width:100%;max-height:calc(100vh - 170px);width:auto;height:auto;border-radius:4px;box-shadow:0 8px 30px #052a1b2e}
 #vacio{text-align:center;max-width:34ch;color:#4a6458}#vacio img{width:120px;display:block;margin:0 auto 16px}#vacio b{display:block;font:700 23px/1.15 Gabarito,sans-serif;color:#052a1b;margin-bottom:6px}
@@ -33,7 +34,8 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <header><a href="/panel">YoSíAhorro</a><nav><a href="/panel">Solicitudes</a><a href="/panel/clientes">Clientes</a><a href="/panel/avisos">Avisos</a><a href="/panel/estudio" aria-current="page">Estudios</a></nav></header>
 <main>
 <form id="f" novalidate autocomplete="off">
-<h1>Estudio personalizado</h1><p class="intro">Copia la factura de tu cliente y elige una oferta. Usa una factura posterior al 1 de junio de 2026, porque las de esa primavera llevaban impuestos rebajados. Los datos del cliente no se guardan ni salen de este navegador.</p>
+<h1>Estudio personalizado</h1><p class="intro">Copia la factura de tu cliente y elige una oferta. Usa una factura posterior al 1 de junio de 2026, porque las de esa primavera llevaban impuestos rebajados. Al descargar o compartir un estudio se guarda una copia en tu panel, que se borra sola a los 7 días.</p>
+<details id="hechas"><summary id="thechas">Comparativas guardadas</summary><ul id="lhechas"></ul><p class="s" id="ehechas" role="status"></p></details>
 <div class="seg"><label><input type="radio" name="s" value="hogar" checked><span>Hogar</span></label><label><input type="radio" name="s" value="negocio"><span>Negocio</span></label></div>
 <div class="seg" style="margin-top:10px"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
 
@@ -51,8 +53,7 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <label>Días de la factura<input id="dias" inputmode="numeric"></label><label>Total con IVA (€)<input id="total" inputmode="decimal"></label>
 <p class="w s tres" hidden>Copia estos tres importes de la factura, sin IVA. Pon 0 si no aparecen: son iguales con cualquier compañía y no deben contar como ahorro.</p>
 <label class="t tres" hidden>Excesos de potencia (€)<input id="exc" inputmode="decimal"></label><label class="t tres" hidden>Energía reactiva (€)<input id="rea" inputmode="decimal"></label><label class="t tres" hidden>Alquiler del contador (€)<input id="cont" inputmode="decimal"></label>
-<label class="ck w negg" hidden><input type="checkbox" id="pro"> Tiene el impuesto de hidrocarburos reducido por uso profesional</label>
-<label class="w neg" hidden>Importes del estudio<select id="iva"><option value="sin">Sin IVA (si el negocio lo deduce)</option><option value="con">Con IVA (comunidades y quien no lo deduce)</option></select></label></div>
+<label class="ck w negg" hidden><input type="checkbox" id="pro"> Tiene el impuesto de hidrocarburos reducido por uso profesional</label></div>
 <details><summary>Comparar también por conceptos (opcional)</summary><p class="s" style="margin-bottom:12px">Son los importes sin impuestos que vienen en la factura. Si los pones, la cuenta enseña lo que paga hoy al lado de lo que pagaría.</p>
 <div class="g"><label><span id="tip">Importe de potencia (€)</span><input id="ipot" inputmode="decimal"></label><label>Importe de energía (€)<input id="icon" inputmode="decimal"></label></div></details>
 
@@ -81,5 +82,5 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <button type="button" id="comparte" disabled hidden>Compartir</button><button type="button" class="p" id="baja" disabled>Descargar PDF</button></div>
 <p class="err" id="e" role="alert" hidden></p>
 <div id="hoja"><div id="vacio"><img src="/cerdito.svg" alt=""><b id="v1">Aquí verás el estudio</b><span id="v2">Rellena el nombre y la factura de tu cliente.</span></div></div>
-<p class="s" id="nota-est" hidden></p></section>
+<p class="s" id="nota-est" hidden></p><p class="s" id="copia" role="status" style="margin-top:12px"></p></section>
 </main><script type="module" src="/panel/estudio.js"></script></body></html>
