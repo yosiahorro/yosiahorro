@@ -1,5 +1,5 @@
 """Pasa la plantilla de precios, nueva o antigua, a tarifas.json. Si hay un error, no escribe nada.
-Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condiciones.json]
+Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condiciones.json] [mes de los precios variables, AAAA-MM]
 
 tarifas.json es PÚBLICO. Los meses antes de avisar son internos: van solo al tercer archivo, que no se sube a GitHub ni a web/.
 Junto a él se escribe tarifas-panel.json, con las tarifas de negocio, que la web todavía no enseña,
@@ -10,6 +10,9 @@ from hojas import es_nueva, lee
 
 err, SI = [], ("sí", "si")
 MAX_HOGAR, MAX_NEGOCIO = 4, 2
+# Mes al que corresponden los precios variables: el de hoy, o el que se indique
+MES_PRECIOS = sys.argv[4] if len(sys.argv) > 4 else f"{dt.date.today():%Y-%m}"
+if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", MES_PRECIOS): sys.exit("El mes de los precios debe ir como AAAA-MM")
 
 def num(v, donde, lo, hi):
     if v is None or str(v).strip() == "": err.append(f"{donde}: falta el dato"); return None
@@ -23,13 +26,6 @@ def fecha(v, donde):
     if isinstance(v, dt.datetime): return v.date().isoformat()
     try: return dt.datetime.strptime(str(v).strip(), "%d/%m/%Y").date().isoformat()
     except ValueError: err.append(f"{donde}: fecha '{v}' no válida, usa dd/mm/aaaa")
-
-def mes_precio(v, d):
-    """Mes de los precios de una tarifa variable, como AAAA-MM."""
-    if v in (None, ""): return None
-    if isinstance(v, dt.datetime): return f"{v:%Y-%m}"
-    try: return f"{dt.datetime.strptime(str(v).strip(), '%m/%Y'):%Y-%m}"
-    except ValueError: err.append(f"{d}: mes '{v}' no válido, usa mm/aaaa")
 
 def marca(f, k, d):
     m = str(f.get(k) or "").strip().lower()
@@ -52,7 +48,7 @@ def comun(d, f):
     fac = str(f["Factura"] or "").strip()
     if fac not in ("Electrónica", "Papel", "Electrónica o papel"): err.append(f"{d}: Factura no válida")
     mes, dest = marca(f, "Oferta del mes", d), marca(f, "Recomendada", d)
-    mp = mes_precio(f.get("Precio variable: mes"), d)
+    mp = marca(f, "Precio variable", d) and MES_PRECIOS
     motivo = str(f.get("Por qué es buena") or f.get("Por qué la recomiendas") or "").strip()
     return dict(compania=limpio(f["Compañía"]), tarifa=limpio(f["Tarifa"]), duracion=0 if mp else num(f["Duración del precio"], d + ", duración", 1, 120),
         permanencia=num(f["Permanencia"], d + ", permanencia", 0, 60), factura=fac, hasta=fecha(f["Válida hasta"], d), comentario=str(f["Comentario"] or "").strip(),

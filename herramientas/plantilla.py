@@ -11,7 +11,7 @@ from openpyxl.utils import get_column_letter as L
 FILAS = 200
 P6 = range(1, 7)
 FIN = ["Duración del precio (meses)", "Permanencia (meses)", "Factura", "Válida hasta", "Disponible", "Comentario", "Recomendada"]
-VAR = ["Precio variable: mes (mm/aaaa)"]
+VAR = ["Precio variable"]
 MES = ["Oferta del mes", "Por qué es buena"]
 INT = ["Meses antes de avisar (interno)"]
 LUZ = ["Compañía", "Tarifa", "Tipo de precio", "Potencia P1 (€/kW día)", "Potencia P2 (€/kW día)", "Consumo P1 (€/kWh)", "Consumo P2 (€/kWh)", "Consumo P3 (€/kWh)"]
@@ -25,12 +25,12 @@ HOJAS = {
     "Luz negocio 6.1TD": LUZ6 + VAR + FIN + MES[1:] + INT,
     "Gas negocio": GAS + VAR + FIN + MES[1:] + INT,
 }
-LISTAS = {"Peaje": [f"RL.{i}" for i in range(1, 6)], "Factura": ["Electrónica", "Papel", "Electrónica o papel"], "Recomendada": ["Sí"], "Oferta del mes": ["Sí"], "Disponible": ["Sí", "No"]}
+LISTAS = {"Peaje": [f"RL.{i}" for i in range(1, 6)], "Factura": ["Electrónica", "Papel", "Electrónica o papel"], "Recomendada": ["Sí"], "Oferta del mes": ["Sí"], "Disponible": ["Sí", "No"], "Precio variable": ["Sí", "No"]}
 AYUDA = {
     "Consumo P1": "Si el precio es de 24 horas, rellena solo esta y deja vacíos los demás periodos.",
     "Válida hasta": "Opcional. Con formato dd/mm/aaaa. Pasada esa fecha, la oferta deja de salir.",
     "Disponible": "Pon No cuando la compañía retire la oferta, y no borres la fila. Deja de ofrecerse, pero guardamos sus datos y sus meses. Vacía cuenta como Sí.",
-    "Precio variable: mes": "Solo si el precio cambia cada mes: escribe a qué mes corresponden estos precios, por ejemplo 12/2026. Si el precio es fijo, déjala vacía.",
+    "Precio variable": "Pon Sí si el precio cambia cada mes según el mercado. Vacía cuenta como No.",
     "Permanencia": "Escribe 0 si no hay.",
     "Recomendada": "Hasta 4 en total entre luz y gas de hogar, y hasta 2 en total entre todo lo de negocio. En gas, márcala en una sola fila de cada tarifa.",
     "Oferta del mes": "Solo una en todo el archivo. Es la del aviso de la web.",
@@ -65,7 +65,7 @@ for f, t in enumerate(["1. Escribe una fila por tarifa en la hoja que le toque. 
     "5. Meses antes de avisar es solo para nosotros: no sale en la web ni lo ve el cliente.",
     "6. Luz de negocio: 2.0TD hasta 15 kW, 3.0TD si pasa de 15 kW en algún periodo, 6.1TD en alta tensión hasta 30 kV.",
     "7. Si una oferta se retira, no borres la fila: pon No en Disponible. Así deja de ofrecerse, pero no perdemos sus datos.",
-    "8. Si es de negocio y cambia de precio cada mes, escribe el mes de esos precios en Precio variable.",
+    "8. Si es de negocio y cambia de precio cada mes, pon Sí en Precio variable y mándanos los precios nuevos cada mes.",
     "9. Guarda el archivo y adjúntalo en el chat del proyecto."], 3): texto(f, t)
 
 hogar = [f"'{h}'" for h in ("Luz hogar", "Gas hogar")]; negocio = [f"'{h}'" for h in list(HOJAS)[2:]]
@@ -116,7 +116,6 @@ for nombre, cab in HOJAS.items():
             x = s.cell(r, i); x.font = F(); x.border = Border(bottom=fino); x.alignment = Alignment(vertical="center")
             if "€" in h: x.number_format = "0.00" if "mes" in h else "0.000000"
             if h == "Válida hasta": x.number_format = "dd/mm/yyyy"
-            if h in VAR: x.number_format = "mm/yyyy"
     # Las retiradas se ven tachadas y en gris
     d = L(cab.index("Disponible") + 1)
     s.conditional_formatting.add(f"A2:{L(len(cab))}{FILAS}", FormulaRule(formula=[f'${d}2="No"'], font=Font(strike=True, color="8A9A92"), fill=PatternFill("solid", bgColor="EEF1EF")))
