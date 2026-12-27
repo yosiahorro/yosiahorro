@@ -5,6 +5,7 @@ import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { anotaSolicitud, botones, caducaAnalisis, marcaNavegador, mide, panelAnalisis, resultadoDe, suelta, textoResultado, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
+import { informe } from "./informe.js";
 import { esc, fecha, pagina } from "./pagina.js";
 import { buscaTarifa, enHtml, enTexto, titulo } from "./tarifa.js";
 
@@ -257,5 +258,9 @@ export default {
       return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
     }
   },
-  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(caducanComparativas(env).then(() => caducaAnalisis(env))); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(bajasDeBrevo(env).then(() => preparaAvisos(env, env.WEB)).finally(() => enviaAprobados(env))); },
+  async scheduled(ev, env, ctx) {
+    ctx.waitUntil(informe(env).catch(e => console.error("informe", e.message)));
+    if (ev.cron !== "17 * * * *") return; // la otra tarea es solo para el informe de las 08:00
+    ctx.waitUntil(limpia(env)); ctx.waitUntil(caducanComparativas(env).then(() => caducaAnalisis(env))); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(bajasDeBrevo(env).then(() => preparaAvisos(env, env.WEB)).finally(() => enviaAprobados(env)));
+  },
 };

@@ -13,12 +13,15 @@
   "ratelimits": [{ "name": "LIMITE", "namespace_id": "7101", "simple": { "limit": 10, "period": 60 } }, { "name": "LIMITE_MEDIR", "namespace_id": "7102", "simple": { "limit": 60, "period": 60 } }],
   // Sin registro de cada petición: guardaría la dirección IP de las visitas. Los errores sí se registran
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
-  "triggers": { "crons": ["17 * * * *"] },
+  // La segunda es el informe diario: las 08:00 de Madrid son las 06:00 UTC en verano y las 07:00 en invierno
+  "triggers": { "crons": ["17 * * * *", "0 6,7 * * *"] },
   "vars": {
     // apagado: la web no envía nada. prueba: envía, y pide datos inventados. real: abierto a clientes.
     "MODO": "prueba",
     "AVISO_PARA": "ayuda.yosiahorro@gmail.com",
     "AVISO_DESDE": "avisos@yosiahorro.com",
+    // Informe de cada mañana. Vacío: no se envía
+    "INFORME_PARA": "administracion@yosiahorro.com",
     "WEB": "https://yosiahorro.com",
     // Días que se guardan las solicitudes antes de borrarse solas
     "DIAS": "60",
