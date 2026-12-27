@@ -1,14 +1,18 @@
 """Pasa la plantilla de precios, nueva o antigua, a tarifas.json. Si hay un error, no escribe nada.
-Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condiciones.json]
+Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condiciones.json] [mes de los precios variables, AAAA-MM]
 
 tarifas.json es PÚBLICO. Los meses antes de avisar son internos: van solo al tercer archivo, que no se sube a GitHub ni a web/.
-Junto a él se escribe tarifas-panel.json, con las tarifas de negocio, que la web todavía no enseña."""
+Junto a él se escribe tarifas-panel.json, con las tarifas de negocio, que la web todavía no enseña,
+y catalogo.json, con todas las tarifas vistas, también las retiradas: las que llevan No en Disponible, las vencidas y las que desaparecen de la hoja."""
 import sys, json, os, re, unicodedata, datetime as dt
 from openpyxl import load_workbook
 from hojas import es_nueva, lee
 
 err, SI = [], ("sí", "si")
 MAX_HOGAR, MAX_NEGOCIO = 4, 2
+# Mes al que corresponden los precios variables: el de hoy, o el que se indique
+MES_PRECIOS = sys.argv[4] if len(sys.argv) > 4 else f"{dt.date.today():%Y-%m}"
+if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", MES_PRECIOS): sys.exit("El mes de los precios debe ir como AAAA-MM")
 
 def num(v, donde, lo, hi):
     if v is None or str(v).strip() == "": err.append(f"{donde}: falta el dato"); return None
@@ -44,10 +48,11 @@ def comun(d, f):
     fac = str(f["Factura"] or "").strip()
     if fac not in ("Electrónica", "Papel", "Electrónica o papel"): err.append(f"{d}: Factura no válida")
     mes, dest = marca(f, "Oferta del mes", d), marca(f, "Recomendada", d)
+    mp = marca(f, "Precio variable", d) and MES_PRECIOS
     motivo = str(f.get("Por qué es buena") or f.get("Por qué la recomiendas") or "").strip()
-    return dict(compania=limpio(f["Compañía"]), tarifa=limpio(f["Tarifa"]), duracion=num(f["Duración del precio"], d + ", duración", 1, 120),
+    return dict(compania=limpio(f["Compañía"]), tarifa=limpio(f["Tarifa"]), duracion=0 if mp else num(f["Duración del precio"], d + ", duración", 1, 120),
         permanencia=num(f["Permanencia"], d + ", permanencia", 0, 60), factura=fac, hasta=fecha(f["Válida hasta"], d), comentario=str(f["Comentario"] or "").strip(),
-        **(dict(mes=True) if mes else {}), **(dict(recomendada=True) if dest else {}), **(dict(motivo=motivo) if mes or dest else {}))
+        **(dict(variable=True, cambia="mensual", mesPrecio=mp) if mp else {}), **(dict(mes=True) if mes else {}), **(dict(recomendada=True) if dest else {}), **(dict(motivo=motivo) if mes or dest else {}))
 
 def luz(d, f, potencias, periodos):
     t, varios = str(f["Tipo de precio"] or "").strip(), f"{periodos} periodos"
@@ -70,12 +75,20 @@ tope = lambda f: {"RL.4": 1000, "RL.5": 5000}.get(str(f["Peaje"] or "").strip(),
 LECTOR = {"Luz hogar": lambda d, f: luz(d, f, 2, 3), "Luz negocio 2.0TD": lambda d, f: luz(d, f, 2, 3), "Luz negocio 3.0TD": lambda d, f: luz(d, f, 6, 6), "Luz negocio 6.1TD": lambda d, f: luz(d, f, 6, 6),
     "Gas hogar": lambda d, f: gas(d, f, RL, tope(f)), "Gas negocio": lambda d, f: gas(d, f, RL, tope(f))}
 CLAVE = {"Luz hogar": "luz", "Gas hogar": "gas", "Luz negocio 2.0TD": "negocio.luz2", "Luz negocio 3.0TD": "negocio.luz3", "Luz negocio 6.1TD": "negocio.luz6", "Gas negocio": "negocio.gas"}
-listas, meses = {}, {}
+listas, meses, catalogo, avisos, HOY = {}, {}, {}, [], dt.date.today().isoformat()
 for h, filas in hojas.items():
     listas[h], vistas = [], {}
     for d, f in filas:
-        o = LECTOR[h](d, f); listas[h].append(o)
-        k = (slug(o), o.get("peaje"))
+        o = LECTOR[h](d, f); k = (slug(o), o.get("peaje"))
+        disp = str(f.get("Disponible") or "").strip().lower()
+        if disp not in ("", "no", *SI): err.append(f"{d}: Disponible debe ser Sí o No")
+        baja = "No disponible" if disp == "no" else "Vencida" if o["hasta"] and o["hasta"] < HOY else None
+        if baja:
+            # Se guarda, pero no se ofrece
+            perdidas = [n for n, x in (("oferta del mes", "mes"), ("recomendada", "recomendada")) if o.pop(x, None)]
+            if perdidas: avisos.append(f"{d}: {o['compania']} {o['tarifa']} estaba marcada como {' y '.join(perdidas)}, pero ya no se ofrece. Falta elegir otra")
+        else: listas[h].append(o)
+        catalogo[":".join(filter(None, (CLAVE[h], *k)))] = dict(datos=o, baja=baja, visto=HOY)
         if k in vistas: err.append(f"{d}: repite la tarifa de {vistas[k]}")
         vistas[k] = d
         m = f.get("Meses antes de avisar")
@@ -106,10 +119,27 @@ if err: sys.exit("No se ha actualizado nada:\n" + "\n".join(err))
 video = "oferta-mes.mp4" if os.path.exists(os.path.join(os.path.dirname(publico), "oferta-mes.mp4")) else None
 t = dict(video=video, actualizado=dt.date.today().isoformat(), ejemplo=False, luz=listas["Luz hogar"], gas=listas["Gas hogar"])
 panel = dict(actualizado=t["actualizado"], luz=t["luz"], gas=t["gas"])
+# Lo que ya no viene en la hoja no se pierde: se queda en el catálogo, sin ofrecerse
+if privado and nueva:
+    guarda = os.path.join(os.path.dirname(privado), "catalogo.json")
+    viejo = json.load(open(guarda)) if os.path.exists(guarda) else dict(tarifas={}, mesesAntesDeAvisar={})
+    for k, x in viejo["tarifas"].items():
+        if k in catalogo:
+            if x["baja"] and catalogo[k]["baja"]: catalogo[k]["bajaDesde"] = x.get("bajaDesde", HOY)
+            continue
+        if not x["baja"]: avisos.append(f"{x['datos']['compania']} {x['datos']['tarifa']} ({k}) ya no está en la hoja y no se marcó como No disponible. Se guardan sus datos y deja de ofrecerse. ¿Es correcto?")
+        catalogo[k] = x | dict(baja="Ya no está en la hoja", bajaDesde=x.get("bajaDesde", HOY))
+    for x in catalogo.values():
+        if x["baja"]: x.setdefault("bajaDesde", HOY)
+    # Si una celda de meses se vacía en una tarifa que sigue en la hoja, manda la hoja
+    en_hoja = {f"{CLAVE[h]}:{slug(x)}" for h, filas in hojas.items() for x in (comun(d, f) for d, f in filas)}
+    meses = {k: v for k, v in viejo["mesesAntesDeAvisar"].items() if k not in en_hoja} | meses
 if nueva: panel["negocio"] = dict(luz2=listas["Luz negocio 2.0TD"], luz3=listas["Luz negocio 3.0TD"], luz6=listas["Luz negocio 6.1TD"], gas=listas["Gas negocio"])
 json.dump(t, open(publico, "w"), ensure_ascii=False, indent=1)
 if privado and nueva:
     os.makedirs(os.path.dirname(privado), exist_ok=True)
     json.dump(dict(actualizado=t["actualizado"], mesesAntesDeAvisar=meses), open(privado, "w"), ensure_ascii=False, indent=1)
+    json.dump(dict(tarifas=catalogo, mesesAntesDeAvisar=meses), open(guarda, "w"), ensure_ascii=False, indent=1)
     json.dump(panel, open(os.path.join(os.path.dirname(privado), "tarifas-panel.json"), "w"), ensure_ascii=False, indent=1)
 print(", ".join(f"{h}: {len(l)}" for h, l in listas.items()))
+for a in avisos: print("AVISO:", a)

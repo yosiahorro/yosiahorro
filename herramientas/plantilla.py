@@ -10,24 +10,27 @@ from openpyxl.utils import get_column_letter as L
 
 FILAS = 200
 P6 = range(1, 7)
-FIN = ["Duración del precio (meses)", "Permanencia (meses)", "Factura", "Válida hasta", "Comentario", "Recomendada"]
+FIN = ["Duración del precio (meses)", "Permanencia (meses)", "Factura", "Válida hasta", "Disponible", "Comentario", "Recomendada"]
+VAR = ["Precio variable"]
 MES = ["Oferta del mes", "Por qué es buena"]
 INT = ["Meses antes de avisar (interno)"]
 LUZ = ["Compañía", "Tarifa", "Tipo de precio", "Potencia P1 (€/kW día)", "Potencia P2 (€/kW día)", "Consumo P1 (€/kWh)", "Consumo P2 (€/kWh)", "Consumo P3 (€/kWh)"]
 LUZ6 = ["Compañía", "Tarifa", "Tipo de precio"] + [f"Potencia P{i} (€/kW día)" for i in P6] + [f"Consumo P{i} (€/kWh)" for i in P6]
 GAS = ["Compañía", "Tarifa", "Peaje", "Coste fijo (€/mes)", "Consumo (€/kWh)"]
 HOJAS = {
-    "Luz hogar": LUZ + FIN + MES + INT,
-    "Gas hogar": GAS + FIN + MES + INT,
-    "Luz negocio 2.0TD": LUZ + FIN + MES[1:] + INT,
-    "Luz negocio 3.0TD": LUZ6 + FIN + MES[1:] + INT,
-    "Luz negocio 6.1TD": LUZ6 + FIN + MES[1:] + INT,
-    "Gas negocio": GAS + FIN + MES[1:] + INT,
+    "Luz hogar": LUZ + VAR + FIN + MES + INT,
+    "Gas hogar": GAS + VAR + FIN + MES + INT,
+    "Luz negocio 2.0TD": LUZ + VAR + FIN + MES[1:] + INT,
+    "Luz negocio 3.0TD": LUZ6 + VAR + FIN + MES[1:] + INT,
+    "Luz negocio 6.1TD": LUZ6 + VAR + FIN + MES[1:] + INT,
+    "Gas negocio": GAS + VAR + FIN + MES[1:] + INT,
 }
-LISTAS = {"Peaje": [f"RL.{i}" for i in range(1, 6)], "Factura": ["Electrónica", "Papel", "Electrónica o papel"], "Recomendada": ["Sí"], "Oferta del mes": ["Sí"]}
+LISTAS = {"Peaje": [f"RL.{i}" for i in range(1, 6)], "Factura": ["Electrónica", "Papel", "Electrónica o papel"], "Recomendada": ["Sí"], "Oferta del mes": ["Sí"], "Disponible": ["Sí", "No"], "Precio variable": ["Sí", "No"]}
 AYUDA = {
     "Consumo P1": "Si el precio es de 24 horas, rellena solo esta y deja vacíos los demás periodos.",
     "Válida hasta": "Opcional. Con formato dd/mm/aaaa. Pasada esa fecha, la oferta deja de salir.",
+    "Disponible": "Pon No cuando la compañía retire la oferta, y no borres la fila. Deja de ofrecerse, pero guardamos sus datos y sus meses. Vacía cuenta como Sí.",
+    "Precio variable": "Pon Sí si el precio cambia cada mes según el mercado. Vacía cuenta como No.",
     "Permanencia": "Escribe 0 si no hay.",
     "Recomendada": "Hasta 4 en total entre luz y gas de hogar, y hasta 2 en total entre todo lo de negocio. En gas, márcala en una sola fila de cada tarifa.",
     "Oferta del mes": "Solo una en todo el archivo. Es la del aviso de la web.",
@@ -56,30 +59,35 @@ def cabecera(f, celdas):
 for a, n in zip("ABCDE", (30, 24, 24, 24, 24)): w.column_dimensions[a].width = n
 texto(1, "Precios de YoSíAhorro", bold=True, size=18, color=NOCHE); w.row_dimensions[1].height = 30
 for f, t in enumerate(["1. Escribe una fila por tarifa en la hoja que le toque. Si no tienes tarifas de un tipo, deja esa hoja vacía.",
-    "2. Pon todos los precios SIN impuestos y en las unidades del encabezado. Solo valen para tarifas de precio fijo, no indexadas.",
+    "2. Pon todos los precios SIN impuestos y en las unidades del encabezado.",
     "3. En gas, añade una fila por cada peaje que ofrezca la tarifa.",
     "4. Marca Recomendada en las que quieras enseñar primero: hasta 4 de hogar y hasta 2 de negocio.",
     "5. Meses antes de avisar es solo para nosotros: no sale en la web ni lo ve el cliente.",
     "6. Luz de negocio: 2.0TD hasta 15 kW, 3.0TD si pasa de 15 kW en algún periodo, 6.1TD en alta tensión hasta 30 kV.",
-    "7. Guarda el archivo y adjúntalo en el chat del proyecto."], 3): texto(f, t)
+    "7. Si una oferta se retira, no borres la fila: pon No en Disponible. Así deja de ofrecerse, pero no perdemos sus datos.",
+    "8. Si una tarifa cambia de precio cada mes, pon Sí en Precio variable y mándanos los precios nuevos cada mes.",
+    "9. Guarda el archivo y adjúntalo en el chat del proyecto."], 3): texto(f, t)
 
 hogar = [f"'{h}'" for h in ("Luz hogar", "Gas hogar")]; negocio = [f"'{h}'" for h in list(HOJAS)[2:]]
-def cuenta(hojas, col): return "=" + "+".join(f'COUNTIF({h}!{L(HOJAS[h.strip(chr(39))].index(col) + 1)}2:{L(HOJAS[h.strip(chr(39))].index(col) + 1)}{FILAS},"Sí")' for h in hojas)
-texto(11, "Repaso rápido", bold=True, size=14, color=NOCHE); w.row_dimensions[11].height = 24
-cabecera(12, ["", "Marcadas", "Máximo", "Resultado"])
-for f, (n, x, tope) in enumerate([("Recomendadas de hogar", cuenta(hogar, "Recomendada"), 4), ("Recomendadas de negocio", cuenta(negocio, "Recomendada"), 2), ("Oferta del mes", cuenta(hogar, "Oferta del mes"), 1)], 13):
+def cuenta(hojas, col):
+    # Las que ya no están disponibles no cuentan
+    def rango(h, c): x = L(HOJAS[h.strip("'")].index(c) + 1); return f"{h}!{x}2:{x}{FILAS}"
+    return "=" + "+".join(f'COUNTIFS({rango(h, col)},"Sí",{rango(h, "Disponible")},"<>No")' for h in hojas)
+texto(13, "Repaso rápido", bold=True, size=14, color=NOCHE); w.row_dimensions[13].height = 24
+cabecera(14, ["", "Marcadas", "Máximo", "Resultado"])
+for f, (n, x, tope) in enumerate([("Recomendadas de hogar", cuenta(hogar, "Recomendada"), 4), ("Recomendadas de negocio", cuenta(negocio, "Recomendada"), 2), ("Oferta del mes", cuenta(hogar, "Oferta del mes"), 1)], 15):
     for i, v in enumerate([n, x, tope, f'=IF(B{f}>C{f},"Sobran "&(B{f}-C{f}),"Bien")'], 1): w.cell(f, i, v).font = F()
 
-texto(17, "Qué peaje de gas es", bold=True, size=14, color=NOCHE); w.row_dimensions[17].height = 24
-cabecera(18, ["Peaje", "Consumo al año, más de (kWh)", "Hasta (kWh)"]); w.row_dimensions[18].height = 32
-for f, (p, a, b) in enumerate([("RL.1", 0, 5000), ("RL.2", 5000, 15000), ("RL.3", 15000, 50000), ("RL.4", 50000, 300000), ("RL.5", 300000, 1500000)], 19):
+texto(19, "Qué peaje de gas es", bold=True, size=14, color=NOCHE); w.row_dimensions[19].height = 24
+cabecera(20, ["Peaje", "Consumo al año, más de (kWh)", "Hasta (kWh)"]); w.row_dimensions[20].height = 32
+for f, (p, a, b) in enumerate([("RL.1", 0, 5000), ("RL.2", 5000, 15000), ("RL.3", 15000, 50000), ("RL.4", 50000, 300000), ("RL.5", 300000, 1500000)], 21):
     for i, v in enumerate([p, a, b], 1): w.cell(f, i, v).font = F(); w.cell(f, i).number_format = "#,##0"
-texto(24, "Fuente: CNMC, BOE del 3 de junio de 2025 (BOE-A-2025-11064), prorrogado para el año de gas 2027 en el BOE del 5 de junio de 2026 (BOE-A-2026-12173).", size=10, color="4A6458")
-texto(25, "Si el suministro tiene telemedida, el término fijo puede ir por capacidad contratada y no en €/mes. Ese caso no cabe en esta plantilla: dínoslo en el chat.", size=10, color="4A6458")
+texto(26, "Fuente: CNMC, BOE del 3 de junio de 2025 (BOE-A-2025-11064), prorrogado para el año de gas 2027 en el BOE del 5 de junio de 2026 (BOE-A-2026-12173).", size=10, color="4A6458")
+texto(27, "Si el suministro tiene telemedida, el término fijo puede ir por capacidad contratada y no en €/mes. Ese caso no cabe en esta plantilla: dínoslo en el chat.", size=10, color="4A6458")
 
-texto(27, "Pasar precios de potencia y de término fijo", bold=True, size=14, color=NOCHE); w.row_dimensions[27].height = 24
-cabecera(28, ["Si lo tienes en", "Escribe aquí tu precio", "Cópialo así", "Unidad"])
-for f, (n, x, u, fmt) in enumerate([("€/kW al año", '=IF(B29="","",B29/365)', "€/kW día", "0.000000"), ("€/kW al mes", '=IF(B30="","",B30*12/365)', "€/kW día", "0.000000"), ("Gas, €/día", '=IF(B31="","",B31*365/12)', "€/mes", "0.00"), ("Gas, €/año", '=IF(B32="","",B32/12)', "€/mes", "0.00")], 29):
+texto(29, "Pasar precios de potencia y de término fijo", bold=True, size=14, color=NOCHE); w.row_dimensions[29].height = 24
+cabecera(30, ["Si lo tienes en", "Escribe aquí tu precio", "Cópialo así", "Unidad"])
+for f, (n, x, u, fmt) in enumerate([("€/kW al año", '=IF(B31="","",B31/365)', "€/kW día", "0.000000"), ("€/kW al mes", '=IF(B32="","",B32*12/365)', "€/kW día", "0.000000"), ("Gas, €/día", '=IF(B33="","",B33*365/12)', "€/mes", "0.00"), ("Gas, €/año", '=IF(B34="","",B34/12)', "€/mes", "0.00")], 31):
     for i, v in enumerate([n, None, x, u], 1): w.cell(f, i, v).font = F(color="0000FF" if i == 2 else "000000")
     w.cell(f, 2).fill = PatternFill("solid", fgColor="FFFF99"); w.cell(f, 2).number_format = "General"; w.cell(f, 3).number_format = fmt
 w.sheet_view.showGridLines = False
@@ -108,6 +116,9 @@ for nombre, cab in HOJAS.items():
             x = s.cell(r, i); x.font = F(); x.border = Border(bottom=fino); x.alignment = Alignment(vertical="center")
             if "€" in h: x.number_format = "0.00" if "mes" in h else "0.000000"
             if h == "Válida hasta": x.number_format = "dd/mm/yyyy"
+    # Las retiradas se ven tachadas y en gris
+    d = L(cab.index("Disponible") + 1)
+    s.conditional_formatting.add(f"A2:{L(len(cab))}{FILAS}", FormulaRule(formula=[f'${d}2="No"'], font=Font(strike=True, color="8A9A92"), fill=PatternFill("solid", bgColor="EEF1EF")))
     # En 24 horas sobran los demás periodos: se ven en gris
     if "Tipo de precio" in cab:
         a, b = cab.index("Consumo P2 (€/kWh)") + 1, max(i for i, h in enumerate(cab, 1) if h.startswith("Consumo"))

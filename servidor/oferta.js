@@ -3,6 +3,7 @@
 // que el navegador no manda al servidor. La vista previa (imagen y texto) se calcula con esos totales.
 
 import { slug } from "./calculo.js";
+import { mesDe } from "./correo.js";
 
 const ANCHO = 1200, ALTO = 630, CORTE = 398;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
@@ -17,9 +18,11 @@ export async function leeOferta(env, origen, codigo) {
   if (Math.abs(ahora - oferta - dif) > 1) return null; // la diferencia va aparte porque los totales ya vienen redondeados
   return {
     nombre: `${o.compania}, ${o.tarifa}`, dif,
-    antes: dif > 0 ? "Podemos ahorrar" : "Pagaríamos", numero: dif ? `${entero(dif)} €` : "",
+    antes: dif > 0 ? (o.variable ? "Podríamos ahorrar" : "Podemos ahorrar") : "Pagaríamos", numero: dif ? `${entero(dif)} €` : "",
     despues: dif > 0 ? `al año en ${m[1]}` : dif < 0 ? "más al año" : "lo mismo que ahora", totales: `${entero(oferta)} € al año en vez de ${entero(ahora)} €`,
-    condiciones: `Precio fijo ${Number(o.duracion)} meses. ${o.permanencia ? `Permanencia de ${Number(o.permanencia)} meses` : "Sin permanencia"}.`,
+    condiciones: `${o.variable ? `Precio variable, a precios de ${mesDe(o)}` : `Precio fijo ${Number(o.duracion)} meses`}. ${o.permanencia ? `Permanencia de ${Number(o.permanencia)} meses` : "Sin permanencia"}.`,
+    // En la imagen cabe menos texto
+    pie: o.variable && `Precio variable, cálculo con precios de ${(o.mesPrecio || "").split("-").reverse().join("/") || "este mes"}. ${o.permanencia ? `Permanencia de ${Number(o.permanencia)} meses` : "Sin permanencia"}.`,
   };
 }
 
@@ -69,7 +72,7 @@ export async function imagenOferta(env, origen, d) {
   texto("yosiahorro.com", 1140 - Math.ceil(mide("yosiahorro.com", "p")), 92, 0, ["p"], 600);
   if (d.numero) { const a = texto(d.numero, 54, 350, 0, ["g", "m"], 860); texto(d.antes, 60, 178, 0, ["m"]); texto(d.despues, Math.round(a) + 24, 350, 0, ["m", "p", "n"]); }
   else { texto(d.antes, 60, 230, 0, ["m"]); texto(d.despues, 60, 306, 0, ["m"]); }
-  texto(d.nombre, 60, 474, 1, ["m", "p", "n"]); texto(d.totales, 60, 538, 2, ["p", "n"]); texto(`${d.condiciones} Cálculo anual estimado.`, 60, 592, 3, ["n"]);
+  texto(d.nombre, 60, 474, 1, ["m", "p", "n"]); texto(d.totales, 60, 538, 2, ["p", "n"]); texto(d.pie || `${d.condiciones} Cálculo anual estimado.`, 60, 592, 3, ["n"]);
   const cab = new Uint8Array(13), v = new DataView(cab.buffer); v.setUint32(0, ANCHO); v.setUint32(4, ALTO); cab[8] = 8; cab[9] = 3;
   const idat = new Uint8Array(await new Response(new Blob([px]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
   return new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), trozo("IHDR", cab), trozo("PLTE", PALETA), trozo("IDAT", idat), trozo("IEND", new Uint8Array(0))]).arrayBuffer();

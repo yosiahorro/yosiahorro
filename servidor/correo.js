@@ -5,6 +5,9 @@ import { esc } from "./pagina.js";
 export const euros = n => Math.round(n).toLocaleString("es-ES", { useGrouping: "always" }) + " €";
 export const hoyES = (t = Date.now()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date(t));
 export const diaES = d => d ? d.split("-").reverse().join("/") : "";
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+// Mes al que corresponden los precios de una tarifa variable
+export const mesDe = o => { const [a, m] = (o.mesPrecio || hoyES()).split("-"); return `${MESES[m - 1]} de ${a}`; };
 export const nombreDe = o => `${o.compania}, ${o.tarifa}`;
 export function sumaMeses(dia, n) { const [a, m, d] = dia.split("-").map(Number), fin = new Date(Date.UTC(a, m + n, 0)).getUTCDate(); return new Date(Date.UTC(a, m - 1 + n, Math.min(d, fin))).toISOString().slice(0, 10); }
 
@@ -24,24 +27,28 @@ function estabilidad(c, o, hoy) {
   const meses = Number(o.duracion);
   if (!meses) return "";
   if (c.estado !== "contratado" || !c.contratada) return `Además, tendrías el precio fijo durante ${meses} meses.`;
+  if (c.tarifa?.variable) return `Además, pasarías a tener el precio fijo durante ${meses} meses.`;
   const acaba = c.tarifa?.duracion && sumaMeses(c.contratada, Number(c.tarifa.duracion));
   if (!acaba || sumaMeses(hoy, meses) <= acaba) return "";
   return acaba <= hoy ? `Además, volverías a tener el precio fijo durante ${meses} meses.` : `Además, ganas tranquilidad: tendrías el precio fijo durante ${meses} meses más. El de ahora termina el ${diaES(acaba)}.`;
 }
 
 export function mensaje(env, c, a, hoy = hoyES()) {
-  const o = a.oferta, ahorro = euros(a.antes - a.despues), actual = c.estado === "contratado" ? "tu tarifa actual" : c.tarifa ? `${nombreDe(c.tarifa)}, la que miraste` : "lo que pagas ahora";
+  const o = a.oferta, suya = c.tarifa?.variable, vario = o.variable || suya, ahorro = euros(a.antes - a.despues), actual = c.estado === "contratado" ? "tu tarifa actual" : c.tarifa ? `${nombreDe(c.tarifa)}, la que miraste` : "lo que pagas ahora";
   const hola = `Hola${c.nombre ? `, ${c.nombre}` : ""}:`, intro = `Nos pediste que te avisáramos si aparecía una tarifa de ${c.energia} que mejorase la tuya. Ha aparecido.`;
-  const extra = [estabilidad(c, o, hoy), c.estado === "contratado" && c.permanencia > hoy ? `Tu permanencia termina el ${diaES(c.permanencia)}. Podemos preparar el cambio para después de ese día.` : ""].filter(Boolean);
+  // Con un precio variable, el ahorro nunca se presenta como seguro
+  const riesgo = [o.variable && `El precio de ${nombreDe(o)} es variable: cambia cada mes y puede subir. El cálculo usa sus precios de ${mesDe(o)}, así que el ahorro no está garantizado.`,
+    suya && `Tu tarifa ${nombreDe(c.tarifa)} es de precio variable. Hemos usado sus últimos precios, así que el ahorro real puede ser mayor o menor.`].filter(Boolean);
+  const extra = [...riesgo, estabilidad(c, o, hoy), c.estado === "contratado" && c.permanencia > hoy ? `Tu permanencia termina el ${diaES(c.permanencia)}. Podemos preparar el cambio para después de ese día.` : ""].filter(Boolean);
   const letra = `${o.permanencia ? `Permanencia de ${o.permanencia} meses` : "Sin permanencia"}. Cálculo estimado con el consumo que nos diste, impuestos incluidos.${o.hasta ? ` Oferta válida hasta el ${diaES(o.hasta)}.` : ""}`;
   const ver = enlace(env, c, a), baja = `${env.WEB}/baja/${c.token}`, legal = `${env.WEB}/legal/aviso-legal.html`;
   const pie = "Comunicación comercial de YoSíAhorro. La recibes porque marcaste la casilla de avisos. Como mucho, te escribimos una vez al mes.";
   const p = (x, s = "") => `<p style="margin:0 0 16px;${s}">${x}</p>`, celda = (t, v, s) => `<td width="50%" style="padding:14px 16px;${s}"><span style="font-size:14px">${esc(t)}</span><br><b style="font-size:24px">${v}</b><br><span style="font-size:14px">al año</span></td>`;
   return {
-    asunto: `Puedes pagar ${ahorro} menos al año en ${c.energia}`,
-    texto: `${hola}\n\n${intro}\n\n${nombreDe(o)}: unos ${euros(a.despues)} al año, en vez de ${euros(a.antes)} con ${actual}. Son ${ahorro} menos al año.\n\n${extra.map(x => x + "\n\n").join("")}${letra}\n\nMira la oferta: ${ver}\n\nSi te interesa, contesta a este correo y te preparamos el contrato.\n\n${pie}\nDarte de baja: ${baja}\nQuiénes somos: ${legal}`,
+    asunto: vario ? `Podrías pagar ${ahorro} menos al año en ${c.energia}` : `Puedes pagar ${ahorro} menos al año en ${c.energia}`,
+    texto: `${hola}\n\n${intro}\n\n${nombreDe(o)}: unos ${euros(a.despues)} al año, en vez de ${euros(a.antes)} con ${actual}. ${vario ? "Serían" : "Son"} ${ahorro} menos al año.\n\n${extra.map(x => x + "\n\n").join("")}${letra}\n\nMira la oferta: ${ver}\n\nSi te interesa, contesta a este correo y te preparamos el contrato.\n\n${pie}\nDarte de baja: ${baja}\nQuiénes somos: ${legal}`,
     html: `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>YoSíAhorro</title></head><body style="margin:0;background:#ffffff;color:#052a1b;font:17px/1.5 Figtree,Helvetica,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-<tr><td style="background:#1fe082;padding:24px 24px 28px;color:#052a1b"><b style="font-size:20px">YoSíAhorro</b><div style="font-size:42px;line-height:1.1;font-weight:bold;margin-top:26px">${ahorro} menos</div><div style="font-size:19px">al año en tu ${c.energia === "gas" ? "gas" : "luz"}</div></td></tr>
+<tr><td style="background:#1fe082;padding:24px 24px 28px;color:#052a1b"><b style="font-size:20px">YoSíAhorro</b><div style="font-size:42px;line-height:1.1;font-weight:bold;margin-top:26px">${ahorro} menos</div><div style="font-size:19px">al año en tu ${c.energia === "gas" ? "gas" : "luz"}${vario ? ", estimado con un precio variable" : ""}</div></td></tr>
 <tr><td style="padding:26px 24px">${p(esc(hola))}${p(esc(intro))}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr>${celda(`Con ${actual}`, euros(a.antes), "background:#eef3f0;vertical-align:top")}${celda(`Con ${nombreDe(o)}`, euros(a.despues), "background:#c9f8df;vertical-align:top")}</tr></table>
 ${extra.map(x => p(esc(x))).join("")}<p style="margin:0 0 18px"><a href="${esc(ver)}" style="display:inline-block;background:#06402a;color:#ffffff;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:10px">Ver la oferta</a></p>${p("Si te interesa, contesta a este correo y te preparamos el contrato.")}${p(esc(letra), "font-size:14px;color:#4a6458")}</td></tr>
 <tr><td style="padding:18px 24px 30px;border-top:1px solid #cfe0d7;font-size:14px;color:#4a6458">${esc(pie)}<br><a href="${baja}" style="color:#087a45">Darme de baja</a> &nbsp; <a href="${legal}" style="color:#087a45">Quiénes somos</a></td></tr></table></td></tr></table></body></html>`,

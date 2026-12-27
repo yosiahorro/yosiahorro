@@ -50,13 +50,17 @@ export async function caducan(env, ahora = Date.now()) {
 // ---------- Cálculo de avisos ----------
 // Con qué se compara: la tarifa contratada o solicitada y, si no hay, lo que paga en su factura
 const pagaAhora = c => c.tarifa ? anual(c.energia, c.consumo, c.tarifa) : anualFactura(c.consumo);
+// Si su tarifa es variable, la copia de su ficha tiene los precios de otro mes: valen los de ahora
+const alDia = (c, t) => c.tarifa?.variable ? { ...c, tarifa: (t[c.energia] || []).find(o => o.variable && slug(o) === slug(c.tarifa) && o.peaje === c.tarifa.peaje) } : c;
 
 export function mejora(c, t, hoy = hoyES()) {
   if (!c.consumo) return { motivo: "Falta su consumo" };
   if (c.estado === "descartado") return { motivo: "No quiere avisos" };
   if (!c.correo) return { motivo: "Falta su correo" };
   if (c.estado === "contratado" && c.permanencia && c.permanencia > new Date(Date.parse(hoy) + REGLAS.diasAntesDePermanencia * DIA).toISOString().slice(0, 10)) return { motivo: `Con permanencia hasta el ${diaES(c.permanencia)}` };
-  const antes = pagaAhora(c);
+  const suya = alDia(c, t);
+  if (c.tarifa && !suya.tarifa) return { motivo: "Su tarifa es variable y no tenemos el precio de este mes" };
+  const antes = pagaAhora(suya);
   if (!antes) return { motivo: "Falta su tarifa o el total de su factura" };
   const ya = c.consentimiento.vistas || [];
   const [mejor] = vigentes(t, c.energia, hoy).filter(o => (c.energia === "luz" || o.peaje === c.consumo.peaje) && !ya.includes(JSON.stringify(precio(o)))).map(o => ({ oferta: o, despues: anual(c.energia, c.consumo, o) })).sort((a, b) => a.despues - b.despues);
