@@ -47,12 +47,38 @@ ${extra.map(x => p(esc(x))).join("")}<p style="margin:0 0 18px"><a href="${esc(v
   };
 }
 
+async function brevo(env, metodo, ruta, cuerpo) {
+  const r = await fetch(`https://api.brevo.com/v3/${ruta}`, { method: metodo, headers: { "api-key": env.BREVO_CLAVE, accept: "application/json", ...(cuerpo && { "content-type": "application/json" }) }, body: cuerpo && JSON.stringify(cuerpo) });
+  // "espera": el fallo es de la cuenta o del servicio, no de este cliente
+  if (!r.ok) throw Object.assign(new Error(`Brevo ${r.status}`), { espera: [401, 402, 403, 429].includes(r.status) || r.status >= 500 });
+  return r.status === 204 ? null : r.json();
+}
+
 // Un cliente de prueba nunca hace salir un correo a otra persona: va siempre a quien lleva la web
 export async function envia(env, c, a, soloPrueba = false) {
-  const m = mensaje(env, c, a), cab = { "List-Unsubscribe": `<${m.baja}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }, de = { email: env.CORREO_CLIENTES, name: "YoSíAhorro" };
-  if (soloPrueba || c.modo !== "real") return void await env.CORREO.send({ from: de, to: env.AVISO_PARA, subject: `[Prueba] ${m.asunto}`, text: m.texto, html: m.html, headers: cab });
-  if (!puedeEnviar(env)) throw new Error("envío a clientes apagado");
-  const r = await fetch("https://api.brevo.com/v3/smtp/email", { method: "POST", headers: { "api-key": env.BREVO_CLAVE, "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({ sender: de, to: [{ email: c.correo }], replyTo: { email: env.CORREO_CLIENTES }, subject: m.asunto, htmlContent: m.html, textContent: m.texto, headers: cab }) });
-  if (!r.ok) throw Object.assign(new Error(`Brevo ${r.status}`), { espera: [401, 402, 403, 429].includes(r.status) || r.status >= 500 }); // el fallo no es de este cliente
+  const m = mensaje(env, c, a), prueba = soloPrueba || c.modo !== "real", para = prueba ? env.AVISO_PARA : c.correo, asunto = prueba ? `[Prueba] ${m.asunto}` : m.asunto;
+  if (!prueba && !puedeEnviar(env)) throw new Error("envío a clientes apagado");
+  const cab = { "List-Unsubscribe": `<${m.baja}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }, de = { email: env.CORREO_CLIENTES, name: "YoSíAhorro" };
+  if (!env.BREVO_CLAVE) return void await env.CORREO.send({ from: de, to: para, subject: asunto, text: m.texto, html: m.html, headers: cab });
+  await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], replyTo: de, subject: asunto, htmlContent: m.html, textContent: m.texto, headers: cab });
+}
+
+// Quien se da de baja con el botón de su correo queda apuntado en Brevo, no aquí. Se recoge una vez al día.
+// Esta llamada también evita que Brevo desactive la clave, que caduca a los 90 días sin uso.
+export async function recogeBajas(env, borra) {
+  if (!env.BREVO_CLAVE) return;
+  const hoy = hoyES(), ya = await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'bajas'").first();
+  if (ya?.valor === hoy) return;
+  const l = [];
+  for (let n = 0; n < 500; n += 100) {
+    const { contacts = [] } = await brevo(env, "GET", `smtp/blockedContacts?limit=100&offset=${n}&sort=desc`);
+    l.push(...contacts.filter(x => x.email).map(x => [x.email.toLowerCase(), Date.parse(x.blockedAt) || Date.now()]));
+    if (contacts.length < 100) break;
+  }
+  const { results } = await env.DB.prepare("SELECT c.id, lower(c.correo) correo, max(b.value ->> 1) baja, json_extract(c.consentimiento, '$.cuando') cuando FROM clientes c JOIN json_each(?) b ON lower(c.correo) = b.value ->> 0 WHERE c.modo = 'real' GROUP BY c.id").bind(JSON.stringify(l)).all();
+  const fuera = results.filter(r => r.baja > r.cuando), vuelven = new Set(results.filter(r => r.baja <= r.cuando).map(r => r.correo));
+  if (fuera.length) await borra(fuera.map(r => r.id));
+  // Pidió avisos otra vez después de la baja: se quita el bloqueo
+  for (const e of [...vuelven].slice(0, 5)) await brevo(env, "DELETE", `smtp/blockedContacts/${encodeURIComponent(e)}`).catch(x => console.error("quitar bloqueo", x.message));
+  await env.DB.prepare("INSERT INTO ajustes (clave, valor) VALUES ('bajas', ?) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor").bind(hoy).run();
 }

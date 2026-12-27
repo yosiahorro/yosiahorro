@@ -2,7 +2,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { actualizaMercado, datosMercado } from "./mercado.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
-import { baja, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
+import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { esc, fecha, pagina } from "./pagina.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
@@ -219,5 +219,5 @@ export default {
       return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
     }
   },
-  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(preparaAvisos(env, env.WEB).finally(() => enviaAprobados(env))); },
+  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(bajasDeBrevo(env).then(() => preparaAvisos(env, env.WEB)).finally(() => enviaAprobados(env))); },
 };

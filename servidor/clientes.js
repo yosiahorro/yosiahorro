@@ -1,7 +1,7 @@
 // Seguimiento de clientes de hogar: quién ha pedido avisos, qué tarifa tiene y a quién le sale mejor una oferta nueva.
 // El servidor prepara los correos cuando cambian los precios. Salen cuando la persona da su visto bueno en el panel.
 import { anual, anualFactura, consumoValido, slug } from "./calculo.js";
-import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, sumaMeses } from "./correo.js";
+import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, recogeBajas, sumaMeses } from "./correo.js";
 import { esc, fecha, pagina } from "./pagina.js";
 
 const DIA = 864e5;
@@ -35,7 +35,9 @@ export async function entra(env, origen, s) {
 
 // Las ofertas que ya existían cuando eligió: no son novedad para esa persona y no se le avisa de ellas
 const vistas = (t, k) => vigentes(t, k, hoyES()).map(o => JSON.stringify(precio(o)));
-const borraCliente = (env, id) => env.DB.batch([env.DB.prepare("DELETE FROM avisos WHERE cliente = ?").bind(id), env.DB.prepare("DELETE FROM clientes WHERE id = ?").bind(id)]);
+const borraClientes = (env, ids) => env.DB.batch(["DELETE FROM avisos WHERE cliente IN (SELECT value FROM json_each(?))", "DELETE FROM clientes WHERE id IN (SELECT value FROM json_each(?))"].map(q => env.DB.prepare(q).bind(JSON.stringify(ids))));
+const borraCliente = (env, id) => borraClientes(env, [id]);
+export const bajasDeBrevo = env => recogeBajas(env, ids => borraClientes(env, ids)).catch(e => console.error("bajas de Brevo", e.message));
 // El plazo cuenta desde el último contrato o, si no contrató, desde que pidió los avisos
 export async function caducan(env, ahora = Date.now()) {
   const tope = sumaMeses(hoyES(ahora), -(Number(env.MESES_SEGUIMIENTO) || 2));
