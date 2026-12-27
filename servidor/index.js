@@ -2,13 +2,15 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { actualizaMercado, datosMercado } from "./mercado.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
-import { baja, caducan, entra, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
+import { baja, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { esc, fecha, pagina } from "./pagina.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
 const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
 const CAMPOS = { contrato: ["dni-delante", "dni-detras", "factura"], negocio: ["factura"], llamada: [] };
 const NEGOCIOS = ["Bar o restaurante", "Tienda", "Oficina", "Taller", "Industria", "Comunidad", "Sin indicar"];
+
+const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 class Fallo extends Error { constructor(estado, texto) { super(texto); this.estado = estado; } }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
@@ -45,12 +47,13 @@ function valida(e) {
   if (!(e.tipo === "contrato" ? /^[67]\d{8}$/ : /^[6-9]\d{8}$/).test(d.telefono)) throw new Fallo(400, "Revisa el teléfono.");
   if (e.tipo !== "contrato") {
     d.nombre = txt("nombre", 120, true);
+    if (d.avisos) { d.correo = txt("correo", 200, true); if (!CORREO.test(d.correo)) throw new Fallo(400, "Revisa el correo."); }
     if (e.tipo === "negocio") d.negocio = NEGOCIOS.includes(e.negocio) ? e.negocio : "Sin indicar";
     return d;
   }
   if (!d.oferta) throw new Fallo(400, "Falta elegir una oferta.");
   d.correo = txt("correo", 200, true); d.iban = txt("iban", 24, true); d.firmaNombre = txt("firmaNombre", 120);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.correo)) throw new Fallo(400, "Revisa el correo.");
+  if (!CORREO.test(d.correo)) throw new Fallo(400, "Revisa el correo.");
   if (!ibanValido(d.iban)) throw new Fallo(400, "Revisa el IBAN.");
   const f = typeof e.firma === "string" ? e.firma : "";
   if (f && (f.length > 400000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(f))) throw new Fallo(400, "Firma no válida.");
@@ -216,5 +219,5 @@ export default {
       return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
     }
   },
-  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(preparaAvisos(env, env.WEB)); },
+  async scheduled(_, env, ctx) { ctx.waitUntil(limpia(env)); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(preparaAvisos(env, env.WEB).finally(() => enviaAprobados(env))); },
 };
