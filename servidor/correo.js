@@ -8,8 +8,10 @@ export const diaES = d => d ? d.split("-").reverse().join("/") : "";
 export const nombreDe = o => `${o.compania}, ${o.tarifa}`;
 export function sumaMeses(dia, n) { const [a, m, d] = dia.split("-").map(Number), fin = new Date(Date.UTC(a, m + n, 0)).getUTCDate(); return new Date(Date.UTC(a, m - 1 + n, Math.min(d, fin))).toISOString().slice(0, 10); }
 
-// Los clientes de verdad solo reciben correos con las tres llaves puestas. La clave de Brevo es un secreto de Cloudflare.
-export const puedeEnviar = env => env.MODO === "real" && env.ENVIO_CLIENTES === "si" && !!env.BREVO_CLAVE;
+// BREVO_LISTO pasa a "si" cuando un correo enviado por Brevo llega a Gmail. Hasta entonces, las pruebas salen por Cloudflare.
+// La clave de Brevo es un secreto de Cloudflare. Los clientes de verdad solo reciben correos con todo puesto.
+const brevoListo = env => env.BREVO_LISTO === "si" && !!env.BREVO_CLAVE;
+export const puedeEnviar = env => env.MODO === "real" && env.ENVIO_CLIENTES === "si" && brevoListo(env);
 
 function enlace(env, c, a) {
   const o = a.oferta, d = c.consumo, factor = d.dias / 365, n = x => Math.round(x * 100), k = c.energia;
@@ -59,7 +61,7 @@ export async function envia(env, c, a, soloPrueba = false) {
   const m = mensaje(env, c, a), prueba = soloPrueba || c.modo !== "real", para = prueba ? env.AVISO_PARA : c.correo, asunto = prueba ? `[Prueba] ${m.asunto}` : m.asunto;
   if (!prueba && !puedeEnviar(env)) throw new Error("envío a clientes apagado");
   const cab = { "List-Unsubscribe": `<${m.baja}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }, de = { email: env.CORREO_CLIENTES, name: "YoSíAhorro" };
-  if (!env.BREVO_CLAVE) return void await env.CORREO.send({ from: de, to: para, subject: asunto, text: m.texto, html: m.html, headers: cab });
+  if (!brevoListo(env)) return void await env.CORREO.send({ from: de, to: para, subject: asunto, text: m.texto, html: m.html, headers: cab });
   await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], replyTo: de, subject: asunto, htmlContent: m.html, textContent: m.texto, headers: cab });
 }
 
