@@ -172,7 +172,7 @@ export async function panel(req, env, url) {
   if (req.method === "POST" && req.headers.get("origin") !== url.origin) return pagina("No permitido", "<h1>No permitido</h1>", 403);
   if (p[0] === "clientes") return panelClientes(req, env, url, p.slice(1));
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1));
-  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p);
+  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p);
   if (!p.length) {
     const { results } = await env.DB.prepare("SELECT id, tipo, estado, modo, creada, datos FROM solicitudes WHERE estado <> 'incompleta' ORDER BY estado = 'hecha', creada DESC LIMIT 300").all();
     return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc(d.negocio || d.oferta)}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
