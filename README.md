@@ -19,6 +19,8 @@ Las páginas `web/legal/aviso-legal.html` y `web/legal/privacidad.html` están p
 
 ## Cambiar los precios
 
-    python3 herramientas/actualizar.py precios.xlsx web/tarifas.json
+    python3 herramientas/actualizar.py precios.xlsx web/tarifas.json privado/condiciones.json
+
+La hoja lleva luz (hogar, 2.0TD, 3.0TD y 6.1TD) y gas (RL.1 a RL.5). Lo interno va solo a `privado/`, que no se publica ni se sube aquí. También lee la plantilla antigua.
 
 La hoja de precios no se sube al repositorio.

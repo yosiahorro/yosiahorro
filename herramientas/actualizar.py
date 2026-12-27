@@ -1,56 +1,112 @@
-"""Pasa la plantilla de precios a tarifas.json. Si hay un error, no escribe nada.
-Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json"""
-import sys, json, os, datetime as dt
+"""Pasa la plantilla de precios, nueva o antigua, a tarifas.json. Si hay un error, no escribe nada.
+Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condiciones.json]
+
+tarifas.json es PÚBLICO. Los meses antes de avisar son internos: van solo al tercer archivo, que no se sube a GitHub ni a web/."""
+import sys, json, os, re, unicodedata, datetime as dt
 from openpyxl import load_workbook
-wb = load_workbook(sys.argv[1], data_only=True); err = []
-def num(v, donde, lo, hi, vacio=False):
-    if v is None or str(v).strip() == "":
-        if not vacio: err.append(f"{donde}: falta el dato")
-        return None
+from hojas import es_nueva, lee
+
+err, SI = [], ("sí", "si")
+MAX_HOGAR, MAX_NEGOCIO = 4, 2
+
+def num(v, donde, lo, hi):
+    if v is None or str(v).strip() == "": err.append(f"{donde}: falta el dato"); return None
     try: x = float(str(v).replace("€", "").strip().replace(",", "."))
     except ValueError: err.append(f"{donde}: '{v}' no es un número"); return None
     if not lo <= x <= hi: err.append(f"{donde}: {x} está fuera de lo normal ({lo} a {hi}). Revisa las unidades")
     return x
+
 def fecha(v, donde):
     if v is None or str(v).strip() == "": return None
     if isinstance(v, dt.datetime): return v.date().isoformat()
     try: return dt.datetime.strptime(str(v).strip(), "%d/%m/%Y").date().isoformat()
     except ValueError: err.append(f"{donde}: fecha '{v}' no válida, usa dd/mm/aaaa")
-def filas(hoja):
-    s = wb[hoja]; cab = [str(c.value or "").split(" (")[0].strip() for c in s[1]]
-    for i, r in enumerate(s.iter_rows(min_row=2, values_only=True), 2):
-        if any(v not in (None, "") for v in r): yield f"{hoja}, fila {i}", dict(zip(cab, r))
+
+def marca(f, k, d):
+    m = str(f.get(k) or "").strip().lower()
+    if m not in ("", "no", *SI): err.append(f"{d}: {k} debe ser Sí o quedar vacía")
+    return m in SI
+
 SIGLAS = {"24H": "24 h"}
 def limpio(v):
     v = " ".join(str(v or "").split())
     return " ".join(SIGLAS.get(w, w.capitalize() if i == 0 or not v.upper().startswith("TARIFA") else w.lower()) for i, w in enumerate(v.split())) if v.isupper() else v
+
+# Igual que slug() de web/panel/calculo.js: con esto se reconoce cada tarifa
+def slug(o):
+    t = "".join(c for c in unicodedata.normalize("NFD", f"{o['compania']} {o['tarifa']}") if not "\u0300" <= c <= "\u036f")
+    return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
+
 def comun(d, f):
-    m = str(f.get("Oferta del mes") or "").strip().lower()
-    if m not in ("", "sí", "si", "no"): err.append(f"{d}: Oferta del mes debe ser Sí o quedar vacía")
     for k in ("Compañía", "Tarifa"):
         if not str(f[k] or "").strip(): err.append(f"{d}: falta {k}")
     fac = str(f["Factura"] or "").strip()
     if fac not in ("Electrónica", "Papel", "Electrónica o papel"): err.append(f"{d}: Factura no válida")
-    return dict(compania=limpio(f["Compañía"]), tarifa=limpio(f["Tarifa"]), duracion=num(f["Duración del precio"], d+", duración", 1, 120),
-      permanencia=num(f["Permanencia"], d+", permanencia", 0, 60), factura=fac, hasta=fecha(f["Válida hasta"], d), comentario=str(f["Comentario"] or "").strip(),
-      **(dict(mes=True, motivo=str(f.get("Por qué la recomiendas") or "").strip()) if m in ("sí", "si") else {}))
-luz, gas = [], []
-for d, f in filas("Luz"):
-    t = str(f["Tipo de precio"] or "").strip()
-    if t not in ("24 horas", "3 periodos"): err.append(f"{d}: Tipo de precio no válido")
-    n = 3 if t == "3 periodos" else 1
-    luz.append(comun(d, f) | dict(potencia=[num(f[f"Potencia P{i}"], f"{d}, potencia P{i}", 0, .5) for i in (1, 2)], consumo=[num(f[f"Consumo P{i}"], f"{d}, consumo P{i}", .01, 1) for i in range(1, n+1)]))
-    if n == 1 and any(f[f"Consumo P{i}"] not in (None, "", f["Consumo P1"]) for i in (2, 3)): err.append(f"{d}: es de 24 horas pero tiene otro precio en P2 o P3")
-for d, f in filas("Gas"):
+    mes, dest = marca(f, "Oferta del mes", d), marca(f, "Recomendada", d)
+    motivo = str(f.get("Por qué es buena") or f.get("Por qué la recomiendas") or "").strip()
+    return dict(compania=limpio(f["Compañía"]), tarifa=limpio(f["Tarifa"]), duracion=num(f["Duración del precio"], d + ", duración", 1, 120),
+        permanencia=num(f["Permanencia"], d + ", permanencia", 0, 60), factura=fac, hasta=fecha(f["Válida hasta"], d), comentario=str(f["Comentario"] or "").strip(),
+        **(dict(mes=True) if mes else {}), **(dict(recomendada=True) if dest else {}), **(dict(motivo=motivo) if mes or dest else {}))
+
+def luz(d, f, potencias, periodos):
+    t, varios = str(f["Tipo de precio"] or "").strip(), f"{periodos} periodos"
+    if t not in ("24 horas", varios): err.append(f"{d}: Tipo de precio no válido")
+    n = periodos if t == varios else 1
+    if n == 1 and any(f[f"Consumo P{i}"] not in (None, "", f["Consumo P1"]) for i in range(2, periodos + 1)): err.append(f"{d}: es de 24 horas pero tiene otro precio en P2 o siguientes")
+    c = [num(f[f"Consumo P{i}"], f"{d}, consumo P{i}", .01, 1) for i in range(1, n + 1)]
+    return comun(d, f) | dict(potencia=[num(f[f"Potencia P{i}"], f"{d}, potencia P{i}", 0, .5) for i in range(1, potencias + 1)], consumo=c * 6 if periodos == 6 and n == 1 else c)
+
+def gas(d, f, peajes, tope):
     p = str(f["Peaje"] or "").strip()
-    if p not in ("RL.1", "RL.2", "RL.3"): err.append(f"{d}: Peaje no válido")
-    gas.append(comun(d, f) | dict(peaje=p, fijo=num(f["Coste fijo P1"], d+", coste fijo", 0, 60), consumo=num(f["Consumo P1"], d+", consumo", .01, 1)))
-# Las filas de ejemplo solo cuentan mientras no haya ninguna real
-if any(not x["compania"].startswith("Ejemplo") for x in luz+gas):
-    luz, gas = ([x for x in l if not x["compania"].startswith("Ejemplo")] for l in (luz, gas))
-if sum("mes" in x for x in luz+gas) > 1: err.append("Hay más de una oferta del mes. Deja Sí en una sola fila")
+    if p not in peajes: err.append(f"{d}: Peaje no válido")
+    viejo = "Coste fijo P1" in f
+    return comun(d, f) | dict(peaje=p, fijo=num(f["Coste fijo P1" if viejo else "Coste fijo"], d + ", coste fijo", 0, tope), consumo=num(f["Consumo P1" if viejo else "Consumo"], d + ", consumo", .01, 1))
+
+wb = load_workbook(sys.argv[1], data_only=True); nueva = es_nueva(wb); hojas = lee(wb)
+RL = [f"RL.{i}" for i in range(1, 6)] if nueva else ["RL.1", "RL.2", "RL.3"]
+# Un término fijo de hogar por encima de 60 €/mes suele ser un precio anual puesto por error. En RL.4 y RL.5 es normal.
+tope = lambda f: {"RL.4": 1000, "RL.5": 5000}.get(str(f["Peaje"] or "").strip(), 60)
+LECTOR = {"Luz hogar": lambda d, f: luz(d, f, 2, 3), "Luz negocio 2.0TD": lambda d, f: luz(d, f, 2, 3), "Luz negocio 3.0TD": lambda d, f: luz(d, f, 6, 6), "Luz negocio 6.1TD": lambda d, f: luz(d, f, 6, 6),
+    "Gas hogar": lambda d, f: gas(d, f, RL, tope(f)), "Gas negocio": lambda d, f: gas(d, f, RL, tope(f))}
+CLAVE = {"Luz hogar": "luz", "Gas hogar": "gas", "Luz negocio 2.0TD": "negocio.luz2", "Luz negocio 3.0TD": "negocio.luz3", "Luz negocio 6.1TD": "negocio.luz6", "Gas negocio": "negocio.gas"}
+listas, meses = {}, {}
+for h, filas in hojas.items():
+    listas[h], vistas = [], {}
+    for d, f in filas:
+        o = LECTOR[h](d, f); listas[h].append(o)
+        k = (slug(o), o.get("peaje"))
+        if k in vistas: err.append(f"{d}: repite la tarifa de {vistas[k]}")
+        vistas[k] = d
+        m = f.get("Meses antes de avisar")
+        if m not in (None, ""):
+            m = num(m, d + ", meses antes de avisar", 0, 36); id = f"{CLAVE[h]}:{slug(o)}"
+            if m is not None and m != int(m): err.append(f"{d}: Meses antes de avisar debe ser un número entero")
+            elif m is not None and meses.setdefault(id, int(m)) != int(m): err.append(f"{d}: la misma tarifa tiene otros Meses antes de avisar en otro peaje")
+
+# En gas basta con marcar una fila: vale para todos los peajes de esa tarifa
+for l in listas.values():
+    dest = {slug(o): o["motivo"] for o in l if "recomendada" in o}
+    for o in l:
+        if slug(o) in dest: o.update(recomendada=True, motivo=o.get("motivo") or dest[slug(o)])
+
+hogar = listas["Luz hogar"] + listas["Gas hogar"]
+if not hogar: err.append("No hay ninguna tarifa de hogar: la web se quedaría vacía")
+if sum("mes" in o for o in hogar) > 1: err.append("Hay más de una oferta del mes. Deja Sí en una sola fila")
+for quien, es, n in (("hogar", False, MAX_HOGAR), ("negocio", True, MAX_NEGOCIO)):
+    # Una tarifa de gas con varios peajes cuenta como una
+    x = len({(h, slug(o)) for h, l in listas.items() if ("negocio" in h) == es for o in l if "recomendada" in o})
+    if x > n: err.append(f"Hay {x} tarifas recomendadas de {quien}. El máximo es {n}")
+if meses and len(sys.argv) < 4: err.append("Hay Meses antes de avisar. Indica dónde guardarlos, fuera de web/")
+publico, privado = os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
+if privado and "privado" not in privado.split(os.sep): err.append("El tercer archivo debe ir en la carpeta privado/")
 if err: sys.exit("No se ha actualizado nada:\n" + "\n".join(err))
+
 # Si hay un vídeo de la oferta junto a la web, se enlaza solo
-video = "oferta-mes.mp4" if os.path.exists(os.path.join(os.path.dirname(sys.argv[2]) or ".", "oferta-mes.mp4")) else None
-json.dump(dict(video=video, actualizado=dt.date.today().isoformat(), ejemplo=any(x["compania"].startswith("Ejemplo") for x in luz+gas), luz=luz, gas=gas), open(sys.argv[2], "w"), ensure_ascii=False, indent=1)
-print(f"{len(luz)} tarifas de luz y {len(gas)} de gas")
+video = "oferta-mes.mp4" if os.path.exists(os.path.join(os.path.dirname(publico), "oferta-mes.mp4")) else None
+t = dict(video=video, actualizado=dt.date.today().isoformat(), ejemplo=False, luz=listas["Luz hogar"], gas=listas["Gas hogar"])
+if nueva: t["negocio"] = dict(luz2=listas["Luz negocio 2.0TD"], luz3=listas["Luz negocio 3.0TD"], luz6=listas["Luz negocio 6.1TD"], gas=listas["Gas negocio"])
+json.dump(t, open(publico, "w"), ensure_ascii=False, indent=1)
+if privado and nueva:
+    os.makedirs(os.path.dirname(privado), exist_ok=True)
+    json.dump(dict(actualizado=t["actualizado"], mesesAntesDeAvisar=meses), open(privado, "w"), ensure_ascii=False, indent=1)
+print(", ".join(f"{h}: {len(l)}" for h, l in listas.items()))
