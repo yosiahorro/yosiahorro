@@ -182,6 +182,7 @@ export default {
     const url = new URL(req.url);
     try {
       if (url.pathname.startsWith("/api/")) return await api(req, env, ctx, url);
+      if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
       if (!await quien(req, env)) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
       return await panel(req, env, url);
     } catch (e) {

@@ -90,7 +90,7 @@ $('demo').onclick=()=>{if($('v-tel').checked){$('nombre').value='Ejemplo';$('tel
 $('otra').onclick=()=>{$('dat').replaceChildren();$('ok').hidden=true;$('pide').hidden=false;$('v-con').focus({preventScroll:true})};
 // Enlace de una oferta: solo letras, números y guiones. Lleva los datos de la factura, nunca datos personales.
 // Al pasar a un dominio propio, WEB pasa a ser la dirección de la web.
-const WEB=!/yosiahorro/.test(location.hostname)&&/claude/.test(location.hostname+document.referrer)||location.origin==='null'?'https://claude.ai/artifact/3iFrzpMMxJRwAYHU9ewTPM':location.origin+location.pathname;
+const WEB=/yosiahorro/.test(location.hostname)?'https://yosiahorro.com/':/claude/.test(location.hostname+document.referrer)||location.origin==='null'?'https://claude.ai/artifact/3iFrzpMMxJRwAYHU9ewTPM':location.origin+location.pathname;
 const slug=o=>(o.compania+' '+o.tarifa).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const enlace=x=>`${WEB}#ver-${R.k}-${R.v.map(n=>Math.round(n*100)).join('-')}-t${Math.round(x.tot*100)}-${slug(x.o)}`;
 function abre(){const m=/^#ver-(luz|gas)-((?:\d{1,8}-){5,8})t(\d{1,8})-([a-z0-9-]{1,120})$/.exec(location.hash);if(!m||!D)return;const k=m[1],n=m[2].split('-').filter(Boolean).map(x=>x/100);if(n.length!==(k==='luz'?8:5))return;
