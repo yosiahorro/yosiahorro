@@ -26,7 +26,7 @@
    "permanencia": 0.0,
    "factura": "Electrónica o papel",
    "hasta": null,
-   "comentario": "Precio de potencia pendiente de confirmar.",
+   "comentario": "",
    "potencia": [
     0.09,
     0.045
@@ -42,7 +42,7 @@
    "permanencia": 12.0,
    "factura": "Electrónica o papel",
    "hasta": null,
-   "comentario": "Precio de potencia pendiente de confirmar.",
+   "comentario": "",
    "potencia": [
     0.098,
     0.098

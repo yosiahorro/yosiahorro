@@ -170,7 +170,7 @@ ${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.sp
 }
 
 export async function limpia(env, ahora = Date.now()) {
-  const dias = Math.max(1, Number(env.DIAS) || 90);
+  const dias = Math.max(1, Number(env.DIAS) || 60);
   const { results } = await env.DB.prepare("SELECT id FROM solicitudes WHERE (estado = 'incompleta' AND creada < ?) OR creada < ? LIMIT 200").bind(ahora - 24 * HORA, ahora - dias * 24 * HORA).all();
   for (const { id } of results) await borra(env, id);
   const { results: sin } = await env.DB.prepare("SELECT * FROM solicitudes WHERE estado = 'nueva' AND avisada = 0 LIMIT 20").all();

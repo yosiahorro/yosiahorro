@@ -41,7 +41,7 @@ ${o.comentario?`<p class="s" style="margin-bottom:14px">${esc(o.comentario)}</p>
 <div class="gr"><p class="alm">${s>0&&dif[1]>0?`En esta factura ahorras sobre todo en ${dif[0]}.`:'De dónde sale la diferencia en esta factura.'}</p>${graf('Consumo',r.h.con,x.con,m)}${graf(N,r.h.pot,x.pot,m)}${graf('Impuestos',r.h.imp,x.imp,m)}</div></article>`}).join('');
  $('viejo').hidden=true;$('res').hidden=false}
 function cambia(){modo=tipo();const sin=modo==='gas'&&!!D&&!vivas('gas').length;document.querySelectorAll('.luz').forEach(e=>e.hidden=modo!=='luz');document.querySelectorAll('.gas').forEach(e=>e.hidden=modo!=='gas'||sin);$('gpr').hidden=!sin;$('fbt').hidden=sin;const u=$('uno').checked;document.querySelectorAll('.c23').forEach(e=>e.hidden=u);$('bc1').className=u?'w':'t';$('lc1').textContent=u?'Consumo total (kWh)':'Consumo P1 (kWh)'}
-$('steps').innerHTML=['Pon los datos de tu factura','Compara todas las ofertas','Mira de dónde sale el ahorro'].map(t=>`<li><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="var(--ink)"/><path d="M7.500 13.500l4 4 7-8" fill="none" stroke="#1fe082" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>${t}</li>`).join('');
+$('steps').innerHTML=['Pon los datos de tu factura','Compara nuestras ofertas','Mira de dónde sale el ahorro'].map(t=>`<li><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="var(--ink)"/><path d="M7.500 13.500l4 4 7-8" fill="none" stroke="#1fe082" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>${t}</li>`).join('');
 const mov=()=>({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
 document.querySelectorAll('[name=t]').forEach(r=>r.addEventListener('change',()=>{cambia();$('e').hidden=true;$('res').hidden=true}));
 $('uno').addEventListener('change',()=>{if($('uno').checked){const v=['c1','c2','c3'].map(num);if(v.some(x=>x>0)&&!v.some(Number.isNaN))$('c1').value=nf(v.reduce((a,b)=>a+(b||0),0),0).replace(/\./g,'')}else if($('c2').value||$('c3').value)$('c1').value='';cambia()});
@@ -90,7 +90,7 @@ $('demo').onclick=()=>{if($('v-tel').checked){$('nombre').value='Ejemplo';$('tel
 $('otra').onclick=()=>{$('dat').replaceChildren();$('ok').hidden=true;$('pide').hidden=false;$('v-con').focus({preventScroll:true})};
 // Enlace de una oferta: solo letras, números y guiones. Lleva los datos de la factura, nunca datos personales.
 // Al pasar a un dominio propio, WEB pasa a ser la dirección de la web.
-const WEB=/claude/.test(location.hostname+document.referrer)||location.origin==='null'?'https://claude.ai/artifact/3iFrzpMMxJRwAYHU9ewTPM':location.origin+location.pathname;
+const WEB=!/yosiahorro/.test(location.hostname)&&/claude/.test(location.hostname+document.referrer)||location.origin==='null'?'https://claude.ai/artifact/3iFrzpMMxJRwAYHU9ewTPM':location.origin+location.pathname;
 const slug=o=>(o.compania+' '+o.tarifa).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const enlace=x=>`${WEB}#ver-${R.k}-${R.v.map(n=>Math.round(n*100)).join('-')}-t${Math.round(x.tot*100)}-${slug(x.o)}`;
 function abre(){const m=/^#ver-(luz|gas)-((?:\d{1,8}-){5,8})t(\d{1,8})-([a-z0-9-]{1,120})$/.exec(location.hash);if(!m||!D)return;const k=m[1],n=m[2].split('-').filter(Boolean).map(x=>x/100);if(n.length!==(k==='luz'?8:5))return;

@@ -8,9 +8,9 @@ Comparador de luz y gas para hogares, con un apartado para negocios.
 
 ## Estado
 
-El servidor arranca apagado (`MODO` en `wrangler.jsonc`): la página funciona como demostración y no recoge datos. Los modos son `apagado`, `prueba` y `real`.
+El servidor está desplegado en Cloudflare en modo `prueba` (`MODO` en `wrangler.jsonc`). Los modos son `apagado`, `prueba` y `real`. Las solicitudes y sus documentos se borran a los 60 días.
 
-Faltan aquí las páginas `web/legal/aviso-legal.html` y `web/legal/privacidad.html`. Hay que añadirlas antes de pasar a `prueba` o `real`.
+Las páginas `web/legal/aviso-legal.html` y `web/legal/privacidad.html` están publicadas, pero no en este repositorio.
 
 ## Probar en local
 
