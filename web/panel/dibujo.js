@@ -155,30 +155,6 @@ export function hojaCuentas(d, escala = 2) {
   pie(P, d, c.letra);
   return P.c;
 }
-// Todo en una hoja: la portada más pequeña y la cuenta completa en dos columnas
-export function hojaUnica(d, escala = 2) {
-  const W = 1240, H = 1754, M = MA, D = DA, P = pincel(W, H, escala), { g, t, cifra, caja } = P, c = d.cuentas;
-  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = VIVO; g.fillRect(0, 0, W, 556);
-  P.encaja(d.marca, M, 44, 290, 60, true); t("Estudio personalizado", D, 70, { z: 25, w: 700, a: "right" }); t(d.hoy, D, 100, { z: 21, a: "right" });
-  t("Hecho a medida para", M, 172, { z: 26, w: 600 }); t(d.nombre, M - 2, 236, { z: 70, w: 700, f: G, max: D - M }); t(d.base, M, 278, { z: 23, max: D - M });
-  t(`Tu ahorro al año${d.iva}`, M, 350, { z: 27, w: 700 }); cifra(ent(d.anual), M - 7, 510, 196, 640, TINTA);
-  caja(796, 318, D - 796, 200, 20, TINTA); t("Cada mes", 828, 362, { z: 27, w: 700, c: "#fff" }); cifra(ent(d.mensual), 824, 458, 104, D - 852, VIVO); t("menos en tu factura", 828, 496, { z: 22, w: 600, c: "#fff" });
-
-  const xt = d.logo ? M + 236 : M; if (d.logo) { g.strokeStyle = RAYA; g.lineWidth = 2; g.beginPath(); g.roundRect(M, 592, 212, 104, 14); g.stroke(); ficha(P, d.logo, M + 1, 593, 210, 102, 13); }
-  t("Tu nueva tarifa", xt, 620, { z: 21, c: SUAVE }); t(d.o.compania, xt, 658, { z: 36, w: 700, f: G, max: 592 - xt }); t(d.o.tarifa, xt, 689, { z: 22, w: 600, max: 592 - xt });
-  [["Hoy", d.total, CORAL], ["Nueva", d.nuevo.tot, VIVO]].forEach(([n, v, col], i) => { const y = 594 + i * 54, b = 296; t(n, 632, y + 31, { z: 22, w: 600 }); caja(712, y, b * v / d.total, 46, [0, 8, 8, 0], col); t(eur(v), D, y + 33, { z: 28, w: 700, f: G, a: "right", max: 150 }); });
-
-  t("Así sale la cuenta", M, 762, { z: 29, w: 700, f: G });
-  const col = (L, x, w, h, y0) => L.forEach((l, i) => { const y = y0 + i * h, b = y + h * .5 + 7; g.fillStyle = RAYA; g.fillRect(x, y, w, 1.5); const wn = t(l.n, x, b, { z: 20, w: 600, max: w * .5 }); if (l.q) t(l.p ? `${l.q} × ${l.p}` : l.q, x + w - 104, b, { z: 18, c: SUAVE, a: "right", max: w - 122 - wn }); t(l.v, x + w, b, { z: 20, w: 600, a: "right" }); });
-  const wc = 516, xr = D - wc, y0 = 784, h = Math.min(50, 510 / Math.max(c.uso.length, c.resto.length + 5));
-  col(c.uso, M, wc, h, y0); col(c.resto, xr, wc, h, y0);
-  let y = y0 + c.resto.length * h; g.fillStyle = TINTA; g.fillRect(xr, y, wc, 3); t("Total con impuestos", xr, y + 34, { z: 23, w: 700 }); t(eur(d.nuevo.tot), D, y + 35, { z: 28, w: 700, f: G, c: TEXTO, a: "right" });
-  // Los precios, debajo de la columna que tenga más sitio
-  const izq = c.uso.length < c.resto.length + 1, xx = izq ? M : xr; y = izq ? y0 + c.uso.length * h + 18 : y + 56; const N = [...c.media.map(m => [`${m.n}, ${m.u}`, `${precio(m.hoy, m.dec)} → ${precio(m.nueva, m.dec)}`]), ...c.centimo.map(x => [x.t, `−${ent(x.v)} € al año`])], hn = Math.min(34, (1300 - y) / N.length);
-  caja(xx, y, wc, N.length * hn + 16, 12, CLARO); N.forEach(([a, b], i) => { const yy = y + 8 + i * hn + hn * .5 + 6; const w2 = t(b, xx + wc - 16, yy, { z: 18, w: 700, c: TEXTO, a: "right" }); t(a, xx + 16, yy, { z: 17, w: 600, max: wc - 48 - w2 }); });
-  bloqueCondiciones(P, d); bloqueUso(P, d); pie(P, d, d.letra);
-  return P.c;
-}
 
 export function movil(d, escala = 1) {
   const W = 1080, H = 1920, M = 64, D = W - M, A = D - M, P = pincel(W, H, escala), { g, t, p, cifra, caja } = P;

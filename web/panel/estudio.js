@@ -1,10 +1,7 @@
 // Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos y las ofertas que se guardan y una copia de cada estudio descargado, durante 7 días.
 import { desglose, HIDPRO, REP, sinIVA, slug } from "./calculo.js";
-import { bytes, ent, eur, hojaCuentas, hojaUnica, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
+import { bytes, ent, eur, hojaCuentas, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
 
-// Cómo se enseñan los precios y las cuentas en el PDF: "no", "segunda" (una segunda hoja) o "una" (todo en la misma)
-const CUENTAS = new URLSearchParams(location.search).get("cuentas") || "no";
-const hojas = d => CUENTAS === "una" ? [hojaUnica(d)] : CUENTAS === "segunda" ? [pagina(d), hojaCuentas(d)] : [pagina(d)];
 const DIAS = 3; // duración de la oferta: siempre 3 días, salvo que la tarifa venza antes
 const $ = i => document.getElementById(i), todos = s => document.querySelectorAll(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const k = () => document.querySelector("[name=k]:checked").value, vista = () => document.querySelector("[name=v]:checked").value;
@@ -139,7 +136,7 @@ async function pinta() {
   await listo; if (yo !== turno) return;
   D = d; $("baja").disabled = $("comparte").disabled = !d; $("baja").textContent = vista() === "pdf" ? "Descargar PDF" : "Descargar imagen"; todos("#hoja canvas").forEach(c => c.remove()); $("vacio").hidden = !!d;
   if (!d) { lienzos = []; $("v1").textContent = t1; $("v2").textContent = t2; return; }
-  lienzos = vista() === "pdf" ? hojas(d) : [movil(d)]; lienzos.forEach((l, i) => { l.setAttribute("role", "img"); l.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.${i ? " Segunda hoja, con las cuentas." : ""}`); $("hoja").append(l); });
+  lienzos = vista() === "pdf" ? [pagina(d), hojaCuentas(d)] : [movil(d)]; lienzos.forEach((l, i) => { l.setAttribute("role", "img"); l.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.${i ? " Segunda hoja, con las cuentas." : ""}`); $("hoja").append(l); });
   const av = [abierta && `Comparativa guardada el ${corta(dia())}. Si cambias algo, pasa a ser una nueva con fecha de hoy.`, d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
 }
 let espera; const luego = () => { clearTimeout(espera); espera = setTimeout(pinta, 180); };
