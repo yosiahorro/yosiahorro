@@ -19,13 +19,14 @@ const vigentes = (t, k, hoy) => (t[k] || []).filter(o => !o.hasta || o.hasta >= 
 export function validaAvisos(e) {
   if (e.avisos !== true) return null;
   const k = e.energia === "gas" ? "gas" : "luz";
-  return { energia: k, consumo: consumoValido(k, e.consumo), oferta: typeof e.ofertaId === "string" && /^[a-z0-9-]{1,120}$/.test(e.ofertaId) ? e.ofertaId : "" };
+  return { energia: k, consumo: consumoValido(k, e.consumo) };
 }
 
 export async function entra(env, origen, s) {
   const d = JSON.parse(s.datos), a = d.avisos;
   if (!a) return;
-  const t = await tarifas(env, origen), o = a.oferta && (t[a.energia] || []).find(x => slug(x) === a.oferta);
+  // La tarifa es la copia que se guardó con la solicitud
+  const t = await tarifas(env, origen), o = d.tarifa?.ambito === "hogar" && d.tarifa.energia === a.energia ? d.tarifa.datos : null;
   const c = [s.modo, d.nombre || "", d.correo || "", d.telefono, a.energia, a.consumo && JSON.stringify(a.consumo), o ? JSON.stringify(o) : null, JSON.stringify({ cuando: Date.now(), texto: TEXTO, version: VERSION, solicitud: s.id, vistas: vistas(t, a.energia) })];
   // Si ya estaba, se actualizan sus datos; no se pisa la tarifa de quien ya ha contratado
   const ya = await env.DB.prepare("SELECT id, estado FROM clientes WHERE telefono = ? AND energia = ? AND modo = ?").bind(d.telefono, a.energia, s.modo).first();

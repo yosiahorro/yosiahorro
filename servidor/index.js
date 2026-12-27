@@ -5,6 +5,7 @@ import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { caducanComparativas, estudio } from "./estudio.js";
 import { esc, fecha, pagina } from "./pagina.js";
+import { buscaTarifa, enHtml, enTexto, titulo } from "./tarifa.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
 const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
@@ -13,7 +14,7 @@ const NEGOCIOS = ["Bar o restaurante", "Tienda", "Oficina", "Taller", "Industria
 
 const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-class Fallo extends Error { constructor(estado, texto) { super(texto); this.estado = estado; } }
+class Fallo extends Error { constructor(estado, texto, codigo) { super(texto); this.estado = estado; this.codigo = codigo; } }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const huella = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
 const abierto = env => env.MODO === "prueba" || env.MODO === "real";
@@ -52,7 +53,7 @@ function valida(e) {
     if (e.tipo === "negocio") d.negocio = NEGOCIOS.includes(e.negocio) ? e.negocio : "Sin indicar";
     return d;
   }
-  if (!d.oferta) throw new Fallo(400, "Falta elegir una oferta.");
+  if (!e.elegida) throw new Fallo(400, "Elige la oferta que quieres contratar.");
   d.correo = txt("correo", 200, true); d.iban = txt("iban", 24, true); d.firmaNombre = txt("firmaNombre", 120);
   if (!CORREO.test(d.correo)) throw new Fallo(400, "Revisa el correo.");
   if (!ibanValido(d.iban)) throw new Fallo(400, "Revisa el IBAN.");
@@ -61,6 +62,14 @@ function valida(e) {
   if (!f && d.firmaNombre.length < 5) throw new Fallo(400, "Falta la firma.");
   d.firma = f;
   return d;
+}
+
+// Contratos y llamadas: la tarifa elegida tiene que seguir publicada y con los mismos precios. En un estudio basta con anotarla si existe.
+async function conTarifa(env, origen, e, d) {
+  if (!e.elegida) return;
+  const { tarifa, motivo } = buscaTarifa(await (await env.ASSETS.fetch(`${origen}/tarifas.json`)).json(), e.elegida);
+  if (tarifa) { d.tarifa = tarifa; if (e.tipo !== "negocio") d.oferta = titulo(tarifa); if (tarifa.ambito === "negocio") delete d.avisos; }
+  else if (e.tipo !== "negocio") throw new Fallo(409, motivo === "cambio" ? "Los precios de esta oferta acaban de cambiar. Revisa los nuevos y vuelve a enviarlo." : "Esta oferta ya no está disponible. Elige otra de la lista. No se ha enviado nada.", "oferta");
 }
 
 async function borra(env, id) {
@@ -73,9 +82,10 @@ async function borra(env, id) {
 async function avisa(env, s) {
   if (!env.AVISO_DESDE || !env.CORREO) return false;
   const que = { contrato: "Quieren un contrato", llamada: "Piden una llamada", negocio: "Un negocio pide un estudio" }[s.tipo];
+  const d = JSON.parse(s.datos);
   try {
     await env.CORREO.send({ from: env.AVISO_DESDE, to: env.AVISO_PARA, subject: `${s.modo === "prueba" ? "[Prueba] " : ""}${que} en YoSíAhorro`,
-      text: `${que}.\n\nOferta: ${JSON.parse(s.datos).oferta || "sin elegir"}\n\nVer los datos en tu panel privado:\n${env.WEB}/panel/${s.id}\n` });
+      text: `${que}.\n\n${d.tarifa ? enTexto(d.tarifa) : `Oferta: ${d.oferta || "sin elegir"}`}\n\nVer los datos en tu panel privado:\n${env.WEB}/panel/${s.id}\n` });
     await env.DB.prepare("UPDATE solicitudes SET avisada = 1 WHERE id = ?").bind(s.id).run();
     return true;
   } catch (e) { console.error("aviso no enviado", s.id, e.message); return false; }
@@ -102,6 +112,7 @@ async function api(req, env, ctx, url) {
     if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande.");
     const e = await req.json().catch(() => null), d = valida(e), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID();
     if (!seguimiento(env)) delete d.avisos;
+    await conTarifa(env, url.origin, e, d);
     await env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos) VALUES (?, ?, ?, ?, ?, ?)").bind(id, e.tipo, env.MODO, Date.now(), await huella(token), JSON.stringify(d)).run();
     return json({ id, token }, 201);
   }
@@ -175,7 +186,7 @@ export async function panel(req, env, url) {
   if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p);
   if (!p.length) {
     const { results } = await env.DB.prepare("SELECT id, tipo, estado, modo, creada, datos FROM solicitudes WHERE estado <> 'incompleta' ORDER BY estado = 'hecha', creada DESC LIMIT 300").all();
-    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc(d.negocio || d.oferta)}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
+    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
   }
   const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta'").bind(p[0]).first();
   if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel'>Volver</a></p>", 404);
@@ -193,7 +204,7 @@ export async function panel(req, env, url) {
   if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${fila("Nombre", esc(d.nombre))}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
-${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>
+${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>${d.tarifa ? enHtml(d.tarifa) : ""}
 <form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form><form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>`);
 }
 
@@ -216,7 +227,7 @@ export default {
       if (!await quien(req, env)) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
       return await panel(req, env, url);
     } catch (e) {
-      if (e instanceof Fallo) return json({ error: e.message }, e.estado);
+      if (e instanceof Fallo) return json({ error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}) }, e.estado);
       console.error("error", url.pathname.split("/")[1], e.message);
       return json({ error: "Ha fallado algo por nuestra parte. Inténtalo dentro de unos minutos." }, 500);
     }
