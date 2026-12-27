@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Estudio personalizado</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/letras/letras.css">
+<style>
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;font:16px/1.5 Figtree,sans-serif;color:#052a1b;background:#fff}
+header{background:#1fe082;padding:18px max(3vw,16px);display:flex;flex-wrap:wrap;gap:4px 26px;align-items:baseline;font:700 24px Gabarito,sans-serif}header a{color:inherit;text-decoration:none}
+nav{display:flex;flex-wrap:wrap;gap:0 20px;font:600 16px Figtree,sans-serif}nav a{text-decoration:underline;text-underline-offset:4px;padding:8px 0}
+h1,h2{font-family:Gabarito,sans-serif;line-height:1.1;margin:0}h1{font-size:34px}h2{font-size:23px;margin:34px 0 14px}p{margin:0}
+main{max-width:1380px;margin:auto;padding:28px max(3vw,16px) 60px;display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:0 56px;align-items:start}
+.intro{color:#4a6458;margin-top:8px}.s{font-size:14px;color:#4a6458}
+.g{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;align-items:end}.g>*{grid-column:span 3}.g>.t{grid-column:span 2}.g>.w{grid-column:1/-1}
+label{display:block;font-weight:600;font-size:15px}label .s{font-weight:400}
+input:not([type=checkbox],[type=radio],[type=file]),select,textarea{display:block;width:100%;min-height:46px;font:inherit;font-weight:400;color:inherit;background:#fff;border:1.5px solid #789186;border-radius:9px;padding:8px 11px;margin-top:4px}textarea{resize:vertical}
+[aria-invalid=true]{border-color:#b3261e!important}.err{color:#b3261e;font-weight:600;margin-top:14px}
+.g>p.w{margin-top:4px}.ck{display:flex;gap:10px;align-items:center;min-height:44px}.ck input{width:22px;height:22px;margin:0;accent-color:#087a45}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#e3fbee;border-radius:12px;padding:4px;margin-top:22px}.seg label{position:relative}.seg input,.of input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.seg span{display:grid;place-items:center;min-height:44px;border-radius:9px;font-weight:700}.seg input:checked+span{background:#06402a;color:#fff}
+.of{border:0;margin:0;padding:0;display:grid;gap:8px}.of label{position:relative}.of label>span{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:68px;padding:8px 14px 8px 8px;border:1.5px solid #cfe0d7;border-radius:12px;line-height:1.3}.of label:hover>span{background:#f1fcf6}.of input:checked+span{border:2.5px solid #087a45;padding:7px 13px 7px 7px;background:#e3fbee}
+.of i{display:grid;place-items:center;height:50px;border-radius:8px;background:#fff;border:1px solid #cfe0d7;font:700 13px/1.1 Gabarito,sans-serif;text-align:center;padding:5px;overflow:hidden}.of i.os{background:#052a1b}.of i img{max-width:100%;max-height:38px;display:block}.of b{display:block}.of small{font-size:14px;font-weight:400;color:#4a6458}.of em{font:700 21px/1.1 Gabarito,sans-serif;color:#087a45;text-align:right}.of em small{display:block;font:400 13px Figtree,sans-serif}.of em.no{color:#b3261e}
+details{margin-top:14px;border:1.5px solid #cfe0d7;border-radius:12px;padding:0 16px}summary{font-weight:700;padding:12px 0;cursor:pointer}details[open]{padding-bottom:18px}
+button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;border-radius:10px;border:1.5px solid #06402a;background:#fff;color:#06402a;cursor:pointer}button.p{background:#06402a;color:#fff}button:disabled{opacity:.4;cursor:default}
+.lb{position:relative;display:inline-grid;place-items:center}.lb input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.logo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;background:#e3fbee;border-radius:12px;padding:12px 14px}.logo p{flex:1 1 180px;font-size:15px}
+:focus-visible,label:has(:focus-visible)>span,.lb:has(:focus-visible){outline:3px solid #087a45;outline-offset:2px}
+#lhechas{list-style:none;margin:0;padding:0}#lhechas li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;border-top:1px solid #cfe0d7;padding:10px 0}#lhechas span{line-height:1.35;overflow-wrap:anywhere}#lhechas small{display:block;color:#4a6458;font-size:14px}#lhechas button{min-height:44px;padding:6px 13px;font-size:15px}
+.ver{position:sticky;top:16px;background:#eef3f0;border-radius:18px;padding:18px}.barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.barra .seg{margin:0 auto 0 0;background:#fff;width:270px;max-width:100%}
+#hoja{margin-top:16px;display:grid;gap:16px;place-items:center;min-height:min(62vh,560px)}#hoja canvas{display:block;max-width:100%;max-height:calc(100vh - 170px);width:auto;height:auto;border-radius:4px;box-shadow:0 8px 30px #052a1b2e}
+#vacio{text-align:center;max-width:34ch;color:#4a6458}#vacio img{width:120px;display:block;margin:0 auto 16px}#vacio b{display:block;font:700 23px/1.15 Gabarito,sans-serif;color:#052a1b;margin-bottom:6px}
+#nota-est{margin-top:12px}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}.ver{position:static;margin-top:34px}#hoja canvas{max-height:none}}
+@media(max-width:480px){.barra button{flex:1 1 130px}.barra .seg{width:100%}.of label>span{grid-template-columns:70px minmax(0,1fr) auto;gap:10px}}
+</style></head><body>
+<header><a href="/panel">YoSíAhorro</a><nav><a href="/panel">Solicitudes</a><a href="/panel/clientes">Clientes</a><a href="/panel/avisos">Avisos</a><a href="/panel/estudio" aria-current="page">Estudios</a></nav></header>
+<main>
+<form id="f" novalidate autocomplete="off">
+<h1>Estudio personalizado</h1><p class="intro">Copia la factura de tu cliente y elige una oferta. Usa una factura posterior al 1 de junio de 2026, porque las de esa primavera llevaban impuestos rebajados. Al descargar o compartir un estudio se guarda una copia en tu panel, que se borra sola a los 7 días.</p>
+<details id="hechas"><summary id="thechas">Comparativas guardadas</summary><ul id="lhechas"></ul><p class="s" id="ehechas" role="status"></p></details>
+<div class="seg"><label><input type="radio" name="s" value="hogar" checked><span>Hogar</span></label><label><input type="radio" name="s" value="negocio"><span>Negocio</span></label></div>
+<div class="seg" style="margin-top:10px"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
+
+<h2>Cliente y factura</h2>
+<div class="g"><label class="w"><span id="tn">Nombre del cliente</span><input id="nombre" maxlength="60"></label>
+<label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, seis periodos</option><option value="2">2.0TD, hasta 15 kW</option></select></label>
+<p class="w tres" hidden><b>Potencia contratada (kW)</b><br><span class="s">Si es la misma en todos los periodos, rellena solo P1.</span></p>
+<label class="t tres" hidden>P1<input id="kw1" inputmode="decimal"></label><label class="t tres" hidden>P2<input id="kw2" inputmode="decimal"></label><label class="t tres" hidden>P3<input id="kw3" inputmode="decimal"></label><label class="t tres" hidden>P4<input id="kw4" inputmode="decimal"></label><label class="t tres" hidden>P5<input id="kw5" inputmode="decimal"></label><label class="t tres" hidden>P6<input id="kw6" inputmode="decimal"></label>
+<p class="w tres" hidden><b>Consumo (kWh)</b><br><span class="s">Deja vacíos los periodos que no salen en la factura.</span></p>
+<label class="t tres" hidden>P1<input id="kh1" inputmode="decimal"></label><label class="t tres" hidden>P2<input id="kh2" inputmode="decimal"></label><label class="t tres" hidden>P3<input id="kh3" inputmode="decimal"></label><label class="t tres" hidden>P4<input id="kh4" inputmode="decimal"></label><label class="t tres" hidden>P5<input id="kh5" inputmode="decimal"></label><label class="t tres" hidden>P6<input id="kh6" inputmode="decimal"></label>
+<label class="luz">Potencia P1 (kW)<input id="p1" inputmode="decimal"></label><label class="luz">Potencia P2 (kW)<input id="p2" inputmode="decimal"></label>
+<label class="ck w luz"><input type="checkbox" id="uno"> Solo sé el consumo total</label>
+<label class="t luz" id="bc1"><span id="tc1">Consumo P1 (kWh)</span><input id="c1" inputmode="decimal"></label><label class="t luz c23">Consumo P2 (kWh)<input id="c2" inputmode="decimal"></label><label class="t luz c23">Consumo P3 (kWh)<input id="c3" inputmode="decimal"></label>
+<label class="w gas" hidden>Consumo (kWh)<input id="kwh" inputmode="decimal"></label>
+<label>Días de la factura<input id="dias" inputmode="numeric"></label><label>Total con IVA (€)<input id="total" inputmode="decimal"></label>
+<p class="w s tres" hidden>Copia estos tres importes de la factura, sin IVA. Pon 0 si no aparecen: son iguales con cualquier compañía y no deben contar como ahorro.</p>
+<label class="t tres" hidden>Excesos de potencia (€)<input id="exc" inputmode="decimal"></label><label class="t tres" hidden>Energía reactiva (€)<input id="rea" inputmode="decimal"></label><label class="t tres" hidden>Alquiler del contador (€)<input id="cont" inputmode="decimal"></label>
+<label class="ck w negg" hidden><input type="checkbox" id="pro"> Tiene el impuesto de hidrocarburos reducido por uso profesional</label></div>
+<details><summary>Comparar también por conceptos (opcional)</summary><p class="s" style="margin-bottom:12px">Son los importes sin impuestos que vienen en la factura. Si los pones, la cuenta enseña lo que paga hoy al lado de lo que pagaría.</p>
+<div class="g"><label><span id="tip">Importe de potencia (€)</span><input id="ipot" inputmode="decimal"></label><label>Importe de energía (€)<input id="icon" inputmode="decimal"></label></div></details>
+
+<h2>Oferta</h2><fieldset class="of" id="ofertas"><legend hidden>Oferta</legend></fieldset>
+<div class="logo" id="blogo" hidden><p id="tlogo"></p><label class="lb"><span id="lsube">Subir logotipo</span><input type="file" id="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label><button type="button" id="lquita" hidden>Quitar</button></div>
+<details id="ajuste"><summary>Ajustar precios y condiciones</summary><div class="g">
+<label>Compañía<input id="compania" maxlength="40"></label><label>Tarifa<input id="tarifa" maxlength="50"></label>
+<label class="luz">Potencia P1 (€/kW día)<input id="op1" inputmode="decimal"></label><label class="luz">Potencia P2 (€/kW día)<input id="op2" inputmode="decimal"></label>
+<label class="t luz">Energía P1 (€/kWh)<input id="oc1" inputmode="decimal"></label><label class="t luz">Energía P2<input id="oc2" inputmode="decimal"></label><label class="t luz">Energía P3<input id="oc3" inputmode="decimal"></label><p class="w s luz">Si el precio es igual las 24 horas, rellena solo P1.</p>
+<label class="gas" hidden>Coste fijo (€/mes)<input id="ofijo" inputmode="decimal"></label><label class="gas" hidden>Energía (€/kWh)<input id="ocon" inputmode="decimal"></label>
+<p class="w tres" hidden><b>Potencia (€/kW día)</b><br><span class="s">Si la tienes en €/kW año, divídela entre 365. Si es igual en todos los periodos, rellena solo P1.</span></p>
+<label class="t tres" hidden>P1<input id="op_1" inputmode="decimal"></label><label class="t tres" hidden>P2<input id="op_2" inputmode="decimal"></label><label class="t tres" hidden>P3<input id="op_3" inputmode="decimal"></label><label class="t tres" hidden>P4<input id="op_4" inputmode="decimal"></label><label class="t tres" hidden>P5<input id="op_5" inputmode="decimal"></label><label class="t tres" hidden>P6<input id="op_6" inputmode="decimal"></label>
+<p class="w tres" hidden><b>Energía (€/kWh)</b><br><span class="s">Si es igual en todos los periodos, rellena solo P1.</span></p>
+<label class="t tres" hidden>P1<input id="oc_1" inputmode="decimal"></label><label class="t tres" hidden>P2<input id="oc_2" inputmode="decimal"></label><label class="t tres" hidden>P3<input id="oc_3" inputmode="decimal"></label><label class="t tres" hidden>P4<input id="oc_4" inputmode="decimal"></label><label class="t tres" hidden>P5<input id="oc_5" inputmode="decimal"></label><label class="t tres" hidden>P6<input id="oc_6" inputmode="decimal"></label>
+<label>Precio fijo (meses)<input id="duracion" inputmode="numeric"></label><label>Permanencia (meses)<input id="permanencia" inputmode="numeric"></label>
+<label class="w">Tipo de factura<select id="factura"><option>Electrónica o papel</option><option>Electrónica</option><option>Papel</option></select></label></div>
+<p style="margin-top:16px"><button type="button" id="guarda">Guardar esta oferta</button> <button type="button" id="borra" hidden>Borrar oferta guardada</button></p><p class="s" id="tguarda" role="status" style="margin-top:8px">Se guardan la compañía, los precios y las condiciones, para usarla con otros clientes.</p></details>
+
+<h2>Tu firma en el estudio</h2>
+<div class="g"><label>Tu nombre<input id="gestor" maxlength="40"></label><label>Tu teléfono<input id="telefono" inputmode="tel" maxlength="20"></label>
+<label class="w">Nota para este cliente <span class="s">(opcional)</span><textarea id="nota" rows="2" maxlength="140"></textarea></label></div><p class="s" style="margin-top:8px">Tu nombre y tu teléfono se recuerdan en este navegador.</p>
+<p style="margin-top:26px"><button type="button" id="ej">Rellenar con un ejemplo</button> <button type="button" id="otro">Vaciar</button></p>
+</form>
+
+<section class="ver" aria-label="Vista previa"><div class="barra"><div class="seg"><label><input type="radio" name="v" value="pdf" checked><span>PDF</span></label><label><input type="radio" name="v" value="img"><span>Para el móvil</span></label></div>
+<button type="button" id="comparte" disabled hidden>Compartir</button><button type="button" class="p" id="baja" disabled>Descargar PDF</button></div>
+<p class="err" id="e" role="alert" hidden></p>
+<div id="hoja"><div id="vacio"><img src="/cerdito.svg" alt=""><b id="v1">Aquí verás el estudio</b><span id="v2">Rellena el nombre y la factura de tu cliente.</span></div></div>
+<p class="s" id="nota-est" hidden></p><p class="s" id="copia" role="status" style="margin-top:12px"></p></section>
+</main><script type="module" src="/panel/estudio.js"></script></body></html>

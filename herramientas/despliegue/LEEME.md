@@ -20,3 +20,10 @@ El código empaquetado no cabe en una llamada del conector. Se sube como archivo
 ## Seguimiento de clientes
 
 `servidor/clientes.js` y `servidor/correo.js`. Con precios nuevos, la tarea de cada hora prepara los avisos y manda un resumen. Nada sale sin el visto bueno en /panel/avisos. A clientes de verdad solo se escribe con MODO "real", ENVIO_CLIENTES "si" y el secreto BREVO_CLAVE.
+
+## Estudio personalizado (/panel/estudio)
+
+Herramienta privada para hacer el estudio de un cliente en PDF o imagen. `servidor/estudio.js` sirve los archivos de `web/panel/` después de comprobar el acceso, porque `/panel/*` pasa antes por el servidor. El cálculo y el dibujo se hacen en el navegador. Al descargar o compartir se guarda una copia de lo escrito en la tabla `comparativas` de D1 (migración 0004), que la tarea de cada hora borra a los 7 días. Los logotipos de las compañías se guardan en la tabla `ajustes` de D1, con la clave `logo:<compañía>`.
+En negocios (2.0TD, 3.0TD y gas) no salen las tarifas de la web, que son de hogar. Las ofertas se escriben a mano y se pueden guardar en `ajustes` con la clave `oferta:<id>`: solo precios y condiciones. En 3.0TD los excesos, la reactiva y el contador se copian de la factura y son iguales en la oferta.
+Las cuentas están en `web/panel/calculo.js`, que también usa el servidor. `web/app.js` lleva su propia copia: si cambian los impuestos, hay que cambiar los dos.
+El PDF tiene dos hojas: `pagina` (el ahorro) y `hojaCuentas` (precios y cuentas), en `web/panel/dibujo.js`. La imagen para el móvil es `movil`.
