@@ -13,7 +13,7 @@ const iso = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), St
 const larga = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), corta = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
 const marca = c => slug({ compania: c, tarifa: "" });
 
-let T = {}, LOGOS = {}, MIAS = [], dibujos = {}, elegida = null, aMano = false, hasta = null, abierta = null, copia = null, D = null, lienzos = [], fijas = null, turno = 0;
+let T = {}, LOGOS = {}, MIAS = [], dibujos = {}, elegida = null, aMano = false, hasta = null, varia = null, abierta = null, copia = null, D = null, lienzos = [], fijas = null, turno = 0;
 class Falta extends Error { constructor(i, m) { super(m); this.i = i; } }
 // Peaje de gas: el que se elige o, si no, el que toca por el consumo de la factura llevado a un año. Tramos de la CNMC, en kWh al año
 const TRAMOS = [["RL.1", 5000], ["RL.2", 15000], ["RL.3", 50000], ["RL.4", 300000], ["RL.5", 1500000]];
@@ -80,7 +80,7 @@ function reune() {
     ...antes ? [{ n: "Impuestos y otros", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra), antes: resto(total, ip, ic, extra) }]
       : [{ n: luz ? "Contador y bono social" : "Alquiler del contador", v: eur(nuevo.cont + nuevo.bono) }, { n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: eur(nuevo.esp) }, { n: "IVA del 21 %", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra, nuevo.cont + nuevo.bono, nuevo.esp) }]];
   // Precio variable: de qué mes son los precios y si cambian cada mes. Escrita a mano, son los de hoy
-  const vt = aMano ? null : vivas().find(x => x.id === elegida), mp = vt?.mesPrecio && new Date(`${vt.mesPrecio}-15T12:00:00`), variable = !o.duracion && { cada: vt?.cambia === "mensual", de: mp ? mp.toLocaleDateString("es-ES", { month: "long" }) : "hoy", largo: mp ? mp.toLocaleDateString("es-ES", { month: "long", year: "numeric" }) : "hoy" };
+  const vt = aMano ? null : varia, mp = vt?.mesPrecio && new Date(`${vt.mesPrecio}-15T12:00:00`), variable = !o.duracion && { cada: vt?.cambia === "mensual", de: mp ? mp.toLocaleDateString("es-ES", { month: "long" }) : "hoy", largo: mp ? mp.toLocaleDateString("es-ES", { month: "long", year: "numeric" }) : "hoy" };
   return { nombre, o, nuevo, variable, aviso: vivas().find(x => x.id === elegida)?.aviso, cuentas: cuentas(c, o, nuevo, { variable, luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
     base: `Calculado con los datos de tu factura: ${cons} kWh en ${c.dias} días${luz ? ` y ${pot} kW contratados` : ""}.`,
     reparto: s6 ? (c.kwh.filter(x => x > 0).length > 1 ? c.kwh.map((v, i) => ({ n: `P${i + 1}`, kwh: v })).filter(r => r.kwh > 0) : null) : luz && !c.uno ? [["Punta", c.c1], ["Llano", c.c2], ["Valle", c.c3]].map(([n, v]) => ({ n, kwh: v })) : null,
@@ -127,7 +127,7 @@ function ofertas() {
 }
 function elige(id) {
   elegida = id; aMano = false; const o = vivas().find(x => x.id === id);
-  hasta = o?.hasta || null; for (const i of ["compania", "tarifa"]) $(i).value = o?.[i] || "";
+  hasta = o?.hasta || null; varia = o?.cambia || o?.mesPrecio ? { cambia: o.cambia, mesPrecio: o.mesPrecio } : null; for (const i of ["compania", "tarifa"]) $(i).value = o?.[i] || "";
   if (seis()) SEIS.forEach(i => { pon(`op_${i}`, o?.potencia[i - 1]); pon(`oc_${i}`, o?.consumo[i - 1]); });
   else if (k() === "luz") { [0, 1].forEach(i => pon(`op${i + 1}`, o?.potencia[i])); [0, 1, 2].forEach(i => pon(`oc${i + 1}`, o?.consumo[i])); } else { pon("ofijo", o?.fijo); pon("ocon", o?.consumo); }
   pon("duracion", o?.variable ? 0 : o?.duracion ?? 12); pon("permanencia", o?.permanencia ?? 0); $("factura").value = [...$("factura").options].some(x => x.value === o?.factura) ? o.factura : "Electrónica o papel";
@@ -188,7 +188,7 @@ const lista = () => {
 const campos = () => [...todos("#f input[id], #f select[id], #f textarea[id]")].filter(e => e.type !== "file");
 async function guardaCopia() {
   if (abierta) return; // ya está guardada
-  const c = { nombre: D.nombre, oferta: [D.o.compania, D.o.tarifa].filter(Boolean).join(", "), anual: D.anual, fecha: iso(new Date()), hasta, campos: { s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "*", mano: aMano ? "1" : "", ...Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) } };
+  const c = { nombre: D.nombre, oferta: [D.o.compania, D.o.tarifa].filter(Boolean).join(", "), anual: D.anual, fecha: iso(new Date()), hasta, campos: { s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "*", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", ...Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) } };
   // La misma comparativa descargada dos veces, en PDF y en imagen, se guarda una sola vez
   const firma = JSON.stringify(c); if (copia?.firma === firma) return; const id = crypto.randomUUID(); copia = { firma, id };
   try { await pide(`comparativas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: firma }); const t = Date.now(); HECHAS.unshift({ ...c, id, creada: t, caduca: t + 7 * 864e5 }); lista(); $("copia").textContent = "Copia guardada en tu panel durante 7 días."; }
@@ -197,7 +197,9 @@ async function guardaCopia() {
 function abre(h) {
   vacia(); const c = h.campos; document.querySelector(`[name=s][value="${c.s === "negocio" ? "negocio" : "hogar"}"]`).checked = true; document.querySelector(`[name=k][value="${c.k === "gas" ? "gas" : "luz"}"]`).checked = true;
   for (const e of campos()) if (typeof c[e.id] === "string") { if (e.type === "checkbox") e.checked = c[e.id] === "1"; else e.value = c[e.id]; }
-  hasta = h.hasta; aMano = c.mano === "1"; abierta = h; elegida = vivas().some(o => o.id === c.o) ? c.o : "*"; tipo(); $("hechas").open = false; pinta(); document.querySelector(".ver").scrollIntoView({ block: "nearest" });
+  hasta = h.hasta; aMano = c.mano === "1"; abierta = h; varia = c.cambia || c.mesprecio ? { cambia: c.cambia, mesPrecio: c.mesprecio } : null;
+  // Se abre con los precios que se guardaron. Si la tarifa ya no está o ha cambiado de precio, sale como «Otra oferta»
+  const v = vivas().find(o => o.id === c.o), pr = o => JSON.stringify([o.potencia, o.consumo, o.fijo]); let igual = aMano; try { igual ||= v && pr(v) === pr(oferta()); } catch { } elegida = v && igual ? c.o : "*"; tipo(); $("hechas").open = false; pinta(); document.querySelector(".ver").scrollIntoView({ block: "nearest" });
 }
 $("lhechas").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return; const id = b.dataset.abre || b.dataset.quita, h = HECHAS.find(x => x.id === id); $("ehechas").textContent = "";
