@@ -137,5 +137,64 @@
    "fijo": 19.0,
    "consumo": 0.057332
   }
+ ],
+ "destacadas": {
+  "luz": [
+   "plenitude-tarifa-24-h",
+   "axpo-iberia-tarifa-24-h",
+   "gana-energia-fija-24-meses",
+   "endesa-24-h-premium"
+  ],
+  "gas": []
+ },
+ "destacadasNegocio": [
+  {
+   "compania": "Endesa",
+   "tarifa": "24 h Premium",
+   "duracion": 12.0,
+   "permanencia": 12.0,
+   "factura": "Electrónica o papel",
+   "hasta": "2027-01-05",
+   "comentario": "",
+   "potencia": [
+    0.10998,
+    0.06303
+   ],
+   "consumo": [
+    0.126706
+   ],
+   "energia": "luz",
+   "peaje": "2.0TD"
+  },
+  {
+   "compania": "Nexus",
+   "tarifa": "Terra Nova",
+   "duracion": 0,
+   "permanencia": 12.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "variable": true,
+   "cambia": "mensual",
+   "mesPrecio": "2026-12",
+   "potencia": [
+    0.043,
+    0.038,
+    0.022,
+    0.019,
+    0.0103,
+    0.001556
+   ],
+   "consumo": [
+    0.17,
+    0.15,
+    0.147,
+    0.131,
+    0.119,
+    0.101
+   ],
+   "energia": "luz",
+   "peaje": "3.0TD"
+  }
  ]
 }
