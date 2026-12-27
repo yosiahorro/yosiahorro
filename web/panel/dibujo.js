@@ -120,7 +120,7 @@ export function pagina(d, escala = 2) {
   }
   g.fillStyle = TINTA; g.fillRect(X, y, A, 3);
   // No puede pisar el recuadro de condiciones (empieza en 1330)
-  t(d.iva ? "Total sin IVA" : "Total con impuestos", X, y + 38, { z: 25, w: 700 }); if (antes) t(eur(d.total), cA, y + 38, { z: 24, w: 600, c: SUAVE, a: "right" }); t(eur(d.nuevo.tot), D, y + 38, { z: 30, w: 700, f: G, c: TEXTO, a: "right" });
+  t("Total con impuestos", X, y + 38, { z: 25, w: 700 }); if (antes) t(eur(d.total), cA, y + 38, { z: 24, w: 600, c: SUAVE, a: "right" }); t(eur(d.nuevo.tot), D, y + 38, { z: 30, w: 700, f: G, c: TEXTO, a: "right" });
 
   bloqueCondiciones(P, d); bloqueUso(P, d); pie(P, d, d.letra);
   return P.c;

@@ -5,7 +5,7 @@ import { bytes, ent, eur, hojaCuentas, imagen, medios, movil, nf, pagina, pdf } 
 const DIAS = 3; // duración de la oferta: siempre 3 días, salvo que la tarifa venza antes
 const $ = i => document.getElementById(i), todos = s => document.querySelectorAll(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const k = () => document.querySelector("[name=k]:checked").value, vista = () => document.querySelector("[name=v]:checked").value;
-const neg = () => document.querySelector("[name=s]:checked").value === "negocio", seis = () => neg() && k() === "luz" && $("peaje").value === "3", SEIS = [1, 2, 3, 4, 5, 6];
+const neg = () => document.querySelector("[name=s]:checked").value === "negocio", seis = () => neg() && k() === "luz" && $("peaje").value !== "2", SEIS = [1, 2, 3, 4, 5, 6], PEAJE = { 2: "2.0TD", 3: "3.0TD", 6: "6.1TD" };
 const clase = () => `${neg() ? "negocio" : "hogar"}-${k()}${neg() && k() === "luz" ? $("peaje").value : ""}`; // el mismo tipo que valida el servidor
 const num = i => { let s = $(i).value.trim().replace(/[€\s]/g, ""); if (!s) return null; if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); return /^\d+(\.\d+)?$/.test(s) ? +s : NaN; };
 const pon = (i, v) => { $(i).value = v == null ? "" : String(v).replace(".", ","); };
@@ -13,10 +13,19 @@ const iso = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), St
 const larga = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), corta = d => d.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
 const marca = c => slug({ compania: c, tarifa: "" });
 
-let T = { luz: [], gas: [] }, LOGOS = {}, MIAS = [], dibujos = {}, elegida = null, aMano = false, hasta = null, abierta = null, copia = null, D = null, lienzos = [], fijas = null, turno = 0;
+let T = {}, LOGOS = {}, MIAS = [], dibujos = {}, elegida = null, aMano = false, hasta = null, abierta = null, copia = null, D = null, lienzos = [], fijas = null, turno = 0;
 class Falta extends Error { constructor(i, m) { super(m); this.i = i; } }
-// Las tarifas de la web son de hogar: en negocios solo salen las ofertas guardadas
-const vivas = () => [...neg() ? [] : T[k()].filter(o => !o.hasta || o.hasta >= iso(new Date())).map(o => ({ ...o, id: slug(o) })), ...MIAS.filter(o => o.tipo === clase())];
+// Peaje de gas: el que se elige o, si no, el que toca por el consumo de la factura llevado a un año. Tramos de la CNMC, en kWh al año
+const TRAMOS = [["RL.1", 5000], ["RL.2", 15000], ["RL.3", 50000], ["RL.4", 300000], ["RL.5", 1500000]];
+function rl() { if (k() !== "gas") return null; if ($("rl").value) return $("rl").value; const a = num("kwh") * 365 / num("dias"); return a > 0 && a < Infinity ? TRAMOS.find(t => a <= t[1])?.[0] ?? null : null; }
+// Tarifas del Excel que valen para este cliente y, después, las ofertas guardadas a mano
+const delExcel = () => (T[clase()] || []).filter(o => (!o.hasta || o.hasta >= iso(new Date())) && (!o.peaje || !rl() || o.peaje === rl())).map(o => ({ ...o, id: slug({ compania: slug(o), tarifa: o.peaje || "" }) }));
+const vivas = () => [...delExcel(), ...MIAS.filter(o => o.tipo === clase() && (!o.peaje || !rl() || o.peaje === rl()))];
+// Hogar: manda la lista del panel, salvo que la web tenga una más nueva
+function reparte(web, panel) {
+  const h = panel.luz && panel.actualizado >= web.actualizado ? panel : web, n = panel.negocio || {};
+  return { "hogar-luz": h.luz, "hogar-gas": h.gas, "negocio-luz2": n.luz2, "negocio-luz3": n.luz3, "negocio-luz6": n.luz6, "negocio-gas": n.gas };
+}
 
 function dato(i, lo, hi, n, opcional) {
   const v = num(i); if (v === null) { if (opcional) return null; throw new Falta(null, `Falta ${n}.`); }
@@ -70,12 +79,12 @@ function reune() {
     ...extra ? [{ n: c.exc && c.rea ? "Excesos y reactiva" : c.exc ? "Excesos de potencia" : "Energía reactiva", sub: "Igual que en tu factura", v: eur(extra), antes: antes && eur(extra) }] : [],
     ...antes ? [{ n: "Impuestos y otros", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra), antes: resto(total, ip, ic, extra) }]
       : [{ n: luz ? "Contador y bono social" : "Alquiler del contador", v: eur(nuevo.cont + nuevo.bono) }, { n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: eur(nuevo.esp) }, { n: "IVA del 21 %", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra, nuevo.cont + nuevo.bono, nuevo.esp) }]];
-  return { nombre, o, nuevo, cuentas: cuentas(c, o, nuevo, { luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
+  return { nombre, o, nuevo, aviso: vivas().find(x => x.id === elegida)?.aviso, cuentas: cuentas(c, o, nuevo, { luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
     base: `Calculado con los datos de tu factura: ${cons} kWh en ${c.dias} días${luz ? ` y ${pot} kW contratados` : ""}.`,
     reparto: s6 ? (c.kwh.filter(x => x > 0).length > 1 ? c.kwh.map((v, i) => ({ n: `P${i + 1}`, kwh: v })).filter(r => r.kwh > 0) : null) : luz && !c.uno ? [["Punta", c.c1], ["Llano", c.c2], ["Valle", c.c3]].map(([n, v]) => ({ n, kwh: v })) : null,
     nota: $("nota").value.trim(), gestor: $("gestor").value.trim(), telefono: $("telefono").value.trim(),
     letraCorta: `Ahorro estimado si gastas lo mismo todo el año. ${neg() ? "IVA y demás impuestos incluidos." : "Impuestos incluidos."}`,
-    letra: `Ahorro estimado${s6 ? " a partir de una factura: en 3.0TD, los periodos cambian según el mes" : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${neg() ? "IVA y demás impuestos de hoy incluidos." : "Impuestos de hoy incluidos."} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
+    letra: `Ahorro estimado${s6 ? ` a partir de una factura: en ${PEAJE[$("peaje").value]}, los periodos cambian según el mes` : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${neg() ? "IVA y demás impuestos de hoy incluidos." : "Impuestos de hoy incluidos."} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
 }
 
 // Cada línea de la factura nueva, los precios medios de hoy y lo que mueve cada céntimo
@@ -104,10 +113,14 @@ const precio6 = v => nf(v, 6).replace(/(,\d{4}\d*?)0+$/, "$1");
 function ofertas() {
   let c = null; try { c = factura(); } catch { }
   const l = vivas().map(o => ({ o, id: o.id, ah: c && (c.total - desglose(k(), c, o).tot) * 365 / c.dias })); if (c) l.sort((a, b) => b.ah - a.ah);
+  // Al cambiar el peaje de gas, se pasa a la misma tarifa en el peaje nuevo. Lo escrito a mano no se toca
+  if (elegida && elegida !== "*" && !l.some(x => x.id === elegida)) { if (aMano || abierta) elegida = "*"; else { const n = marca($("compania").value + " " + $("tarifa").value), x = l.find(x => slug(x.o) === n); elegida = null; elige(x?.id ?? null); elegida = x?.id ?? null; } }
   if (!elegida && c && l[0]) elige(l[0].id);
   const logo = n => { const m = marca(n), d = dibujos[m]; return `<i class="${d?.claro ? "os" : ""}">${d ? `<img alt="" src="${LOGOS[m]}">` : esc(n)}</i>`; }, foco = document.activeElement?.name === "o";
-  $("ofertas").innerHTML = `<legend hidden>Oferta</legend>` + l.map(({ o, id, ah }) => `<label><input type="radio" name="o" value="${id}"${elegida === id ? " checked" : ""}><span>${logo(o.compania)}<span><b>${esc(o.compania)}</b><small>${esc(o.tarifa)}${o.guardada ? `<br>Precios del ${corta(new Date(`${o.guardada}T12:00:00`))}` : ""}</small></span>${ah == null ? "" : `<em class="${ah < 0 ? "no" : ""}">${ent(Math.abs(ah))} €<small>${ah < 0 ? "más" : "menos"} al año</small></em>`}</span></label>`).join("")
+  $("ofertas").innerHTML = `<legend hidden>Oferta</legend>` + l.map(({ o, id, ah }) => `<label><input type="radio" name="o" value="${id}"${elegida === id ? " checked" : ""}><span>${logo(o.compania)}<span><b>${esc(o.compania)}</b><small>${esc(o.tarifa)}${o.peaje ? `, ${esc(o.peaje)}` : ""}${o.guardada ? `<br>Guardada por ti el ${corta(new Date(`${o.guardada}T12:00:00`))}` : ""}${o.aviso ? `<br><strong>${esc(o.aviso)}</strong>` : ""}</small></span>${ah == null ? "" : `<em class="${ah < 0 ? "no" : ""}">${ent(Math.abs(ah))} €<small>${ah < 0 ? "más" : "menos"} al año</small></em>`}</span></label>`).join("")
     + `<label><input type="radio" name="o" value="*"${elegida === "*" ? " checked" : ""}><span><i>+</i><span><b>Otra oferta</b><small>Escribe tú los precios</small></span></span></label>`;
+  const nada = !delExcel().length, que = k() === "gas" ? `gas${rl() ? ` ${rl()}` : ""} de ${neg() ? "negocio" : "hogar"}` : neg() ? PEAJE[$("peaje").value] : "luz de hogar"; $("sinexcel").hidden = !nada; if (nada) $("sinexcel").textContent = `No hay tarifas de ${que} en tu Excel. Elige «Otra oferta» y escribe los precios.`;
+  $("trl").textContent = $("rl").value ? "" : rl() ? `Por el consumo de esta factura sale ${rl()}. Compruébalo en la factura: en gas cambia mucho de invierno a verano.` : "Viene en la factura. Si no lo eliges, se calcula con el consumo y los días.";
   if (foco) document.querySelector("[name=o]:checked")?.focus();
 }
 function elige(id) {
@@ -120,7 +133,7 @@ function elige(id) {
 }
 function tipo() {
   const l = k() === "luz", n = neg(), t = seis(), u = $("uno").checked, ve = (c, si) => todos(c).forEach(e => e.hidden = !si);
-  ve(".luz", l && !t); ve(".tres", t); ve(".gas", !l); ve(".neg", n); ve(".negl", n && l); ve(".negg", n && !l); if (l && !t) ve(".c23", !u);
+  ve(".luz", l && !t); ve(".tres", t); ve(".gas", !l); ve(".negl", n && l); ve(".negg", n && !l); if (l && !t) ve(".c23", !u);
   $("bc1").className = `${u ? "w" : "t"} luz`; $("tc1").textContent = u ? "Consumo total (kWh)" : "Consumo P1 (kWh)"; $("tip").textContent = l ? "Importe de potencia (€)" : "Importe del término fijo (€)"; $("tn").textContent = n ? "Nombre del negocio" : "Nombre del cliente";
 }
 function zonaLogo() {
@@ -137,7 +150,7 @@ async function pinta() {
   D = d; $("baja").disabled = $("comparte").disabled = !d; $("baja").textContent = vista() === "pdf" ? "Descargar PDF" : "Descargar imagen"; todos("#hoja canvas").forEach(c => c.remove()); $("vacio").hidden = !!d;
   if (!d) { lienzos = []; $("v1").textContent = t1; $("v2").textContent = t2; return; }
   lienzos = vista() === "pdf" ? [pagina(d), hojaCuentas(d)] : [movil(d)]; lienzos.forEach((l, i) => { l.setAttribute("role", "img"); l.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.${i ? " Segunda hoja, con las cuentas." : ""}`); $("hoja").append(l); });
-  const av = [abierta && `Comparativa guardada el ${corta(dia())}. Si cambias algo, pasa a ser una nueva con fecha de hoy.`, d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
+  const av = [abierta && `Comparativa guardada el ${corta(dia())}. Si cambias algo, pasa a ser una nueva con fecha de hoy.`, d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, d.aviso && `Antes de enviarlo: ${d.aviso.toLowerCase()}.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
 }
 let espera; const luego = () => { clearTimeout(espera); espera = setTimeout(pinta, 180); };
 
@@ -195,7 +208,7 @@ const aviso = t => { $("tguarda").textContent = t; };
 $("guarda").onclick = async () => {
   try {
     const o = oferta(); if (!o.tarifa) throw new Falta("tarifa", "Falta el nombre de la tarifa.");
-    o.tipo = clase(); o.guardada = iso(new Date()); const id = `${o.tipo}-${slug(o)}`; await pide(`ofertas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
+    o.tipo = clase(); o.guardada = iso(new Date()); if (rl()) o.peaje = rl(); const id = `${o.tipo}-${o.peaje ? `${slug({ compania: o.peaje, tarifa: "" })}-` : ""}${slug(o)}`; await pide(`ofertas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
     MIAS = [...MIAS.filter(x => x.id !== id), { ...o, id }]; elegida = id; aMano = false; hasta = null; await pinta(); aviso("Oferta guardada. Ya sale en la lista.");
   } catch (x) { aviso(x.message); }
 };
@@ -213,24 +226,24 @@ try { $("comparte").hidden = !navigator.canShare?.({ files: [new File(["x"], "x.
 
 $("f").addEventListener("input", e => {
   if (e.target.id !== "gestor" && e.target.id !== "telefono" && e.target.id !== "logo") abierta = null;
-  if (["o", "k", "s"].includes(e.target.name) || ["logo", "peaje"].includes(e.target.id)) return;
+  if (["o", "k", "s"].includes(e.target.name) || ["logo", "peaje", "rl"].includes(e.target.id)) return;
   if (e.target.closest("#ajuste")) { aMano = elegida !== "*"; elegida ??= "*"; }
   if (e.target.id === "gestor" || e.target.id === "telefono") try { localStorage.setItem(`ys-${e.target.id}`, e.target.value); } catch { }
   luego();
 });
-$("f").addEventListener("change", e => { if (e.target.name === "o") { elige(e.target.value); pinta(); } if (["k", "s"].includes(e.target.name) || e.target.id === "peaje") { elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; tipo(); pinta(); } });
+$("f").addEventListener("change", e => { if (e.target.name === "o") { elige(e.target.value); pinta(); } if (["k", "s"].includes(e.target.name) || e.target.id === "peaje") { $("rl").value = ""; elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; tipo(); pinta(); } if (e.target.id === "rl") pinta(); });
 $("f").addEventListener("submit", e => e.preventDefault());
 $("uno").addEventListener("change", () => { const v = ["c1", "c2", "c3"].map(num); if ($("uno").checked && v.some(x => x > 0) && !v.some(Number.isNaN)) pon("c1", +v.reduce((a, b) => a + (b || 0), 0).toFixed(2)); else if ($("c2").value || $("c3").value) $("c1").value = ""; tipo(); luego(); });
 todos("[name=v]").forEach(r => r.addEventListener("change", pinta));
 const CLIENTE = ["nombre", "p1", "p2", "c1", "c2", "c3", "kwh", "dias", "total", "ipot", "icon", "nota", "exc", "rea", "cont", ...SEIS.flatMap(i => [`kw${i}`, `kh${i}`])];
-const vacia = () => { abierta = null; $("pro").checked = false; for (const i of CLIENTE) $(i).value = ""; $("uno").checked = false; elegida = null; elige(null); elegida = null; $("ajuste").open = false; tipo(); };
+const vacia = () => { abierta = null; $("pro").checked = false; $("rl").value = ""; for (const i of CLIENTE) $(i).value = ""; $("uno").checked = false; elegida = null; elige(null); elegida = null; $("ajuste").open = false; tipo(); };
 $("otro").onclick = () => { vacia(); pinta(); $("nombre").focus(); };
 $("ej").onclick = () => { vacia(); const v = seis() ? { nombre: "Restaurante de ejemplo", kw1: "20", kw2: "20", kw3: "20", kw4: "20", kw5: "20", kw6: "25", kh1: "980", kh2: "1240", kh6: "1130", dias: "31", total: "940,50", exc: "18,40", rea: "0", cont: "12,30" }
   : k() === "luz" ? { nombre: "Cliente de ejemplo", p1: "4,6", p2: "4,6", c1: "80", c2: "65", c3: "115", dias: "30", total: "94,60" } : { nombre: neg() ? "Negocio de ejemplo" : "Cliente de ejemplo", kwh: neg() ? "6000" : "900", dias: "60", total: neg() ? "610,00" : "119,50" }; for (const i in v) $(i).value = v[i]; pinta(); };
 
 const listo = (async () => {
-  const [marcaV, cerdito, t, l, m, h] = await Promise.all([imagen("/marca-verde.svg"), imagen("/cerdito.svg"), fetch("/tarifas.json", { cache: "no-cache" }).then(r => r.json()), fetch("/panel/logos").then(r => r.json()), fetch("/panel/ofertas").then(r => r.json()), fetch("/panel/comparativas").then(r => r.json()), medios()]);
-  fijas = { marca: marcaV, cerdito }; T = t; LOGOS = l; MIAS = m; HECHAS = h; lista(); await Promise.all(Object.keys(LOGOS).map(m => carga(m).catch(() => delete LOGOS[m])));
+  const [marcaV, cerdito, t, pr, l, m, h] = await Promise.all([imagen("/marca-verde.svg"), imagen("/cerdito.svg"), fetch("/tarifas.json", { cache: "no-cache" }).then(r => r.json()), fetch("/panel/precios").then(r => r.json()), fetch("/panel/logos").then(r => r.json()), fetch("/panel/ofertas").then(r => r.json()), fetch("/panel/comparativas").then(r => r.json()), medios()]);
+  fijas = { marca: marcaV, cerdito }; T = reparte(t, pr); LOGOS = l; MIAS = m; HECHAS = h; lista(); await Promise.all(Object.keys(LOGOS).map(m => carga(m).catch(() => delete LOGOS[m])));
 })();
 for (const i of ["gestor", "telefono"]) try { $(i).value = localStorage.getItem(`ys-${i}`) || ""; } catch { }
 tipo(); listo.then(pinta, () => { $("v1").textContent = "No se han podido cargar los precios"; $("v2").textContent = "Recarga la página."; });

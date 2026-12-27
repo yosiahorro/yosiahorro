@@ -41,7 +41,7 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 
 <h2>Cliente y factura</h2>
 <div class="g"><label class="w"><span id="tn">Nombre del cliente</span><input id="nombre" maxlength="60"></label>
-<label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, seis periodos</option><option value="2">2.0TD, hasta 15 kW</option></select></label>
+<label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, más de 15 kW</option><option value="2">2.0TD, hasta 15 kW</option><option value="6">6.1TD, alta tensión</option></select></label>
 <p class="w tres" hidden><b>Potencia contratada (kW)</b><br><span class="s">Si es la misma en todos los periodos, rellena solo P1.</span></p>
 <label class="t tres" hidden>P1<input id="kw1" inputmode="decimal"></label><label class="t tres" hidden>P2<input id="kw2" inputmode="decimal"></label><label class="t tres" hidden>P3<input id="kw3" inputmode="decimal"></label><label class="t tres" hidden>P4<input id="kw4" inputmode="decimal"></label><label class="t tres" hidden>P5<input id="kw5" inputmode="decimal"></label><label class="t tres" hidden>P6<input id="kw6" inputmode="decimal"></label>
 <p class="w tres" hidden><b>Consumo (kWh)</b><br><span class="s">Deja vacíos los periodos que no salen en la factura.</span></p>
@@ -50,6 +50,7 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <label class="ck w luz"><input type="checkbox" id="uno"> Solo sé el consumo total</label>
 <label class="t luz" id="bc1"><span id="tc1">Consumo P1 (kWh)</span><input id="c1" inputmode="decimal"></label><label class="t luz c23">Consumo P2 (kWh)<input id="c2" inputmode="decimal"></label><label class="t luz c23">Consumo P3 (kWh)<input id="c3" inputmode="decimal"></label>
 <label class="w gas" hidden>Consumo (kWh)<input id="kwh" inputmode="decimal"></label>
+<label class="w gas" hidden>Peaje de gas<select id="rl"><option value="">Según el consumo</option><option>RL.1</option><option>RL.2</option><option>RL.3</option><option>RL.4</option><option>RL.5</option></select><span class="s" id="trl"></span></label>
 <label>Días de la factura<input id="dias" inputmode="numeric"></label><label>Total con IVA (€)<input id="total" inputmode="decimal"></label>
 <p class="w s tres" hidden>Copia estos tres importes de la factura, sin IVA. Pon 0 si no aparecen: son iguales con cualquier compañía y no deben contar como ahorro.</p>
 <label class="t tres" hidden>Excesos de potencia (€)<input id="exc" inputmode="decimal"></label><label class="t tres" hidden>Energía reactiva (€)<input id="rea" inputmode="decimal"></label><label class="t tres" hidden>Alquiler del contador (€)<input id="cont" inputmode="decimal"></label>
@@ -57,7 +58,7 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <details><summary>Comparar también por conceptos (opcional)</summary><p class="s" style="margin-bottom:12px">Son los importes sin impuestos que vienen en la factura. Si los pones, la cuenta enseña lo que paga hoy al lado de lo que pagaría.</p>
 <div class="g"><label><span id="tip">Importe de potencia (€)</span><input id="ipot" inputmode="decimal"></label><label>Importe de energía (€)<input id="icon" inputmode="decimal"></label></div></details>
 
-<h2>Oferta</h2><fieldset class="of" id="ofertas"><legend hidden>Oferta</legend></fieldset>
+<h2>Oferta</h2><fieldset class="of" id="ofertas"><legend hidden>Oferta</legend></fieldset><p class="s" id="sinexcel" style="margin-top:10px" role="status" hidden></p>
 <div class="logo" id="blogo" hidden><p id="tlogo"></p><label class="lb"><span id="lsube">Subir logotipo</span><input type="file" id="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label><button type="button" id="lquita" hidden>Quitar</button></div>
 <details id="ajuste"><summary>Ajustar precios y condiciones</summary><div class="g">
 <label>Compañía<input id="compania" maxlength="40"></label><label>Tarifa<input id="tarifa" maxlength="50"></label>
