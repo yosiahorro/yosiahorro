@@ -18,8 +18,8 @@ LUZ = ["Compañía", "Tarifa", "Tipo de precio", "Potencia P1 (€/kW día)", "P
 LUZ6 = ["Compañía", "Tarifa", "Tipo de precio"] + [f"Potencia P{i} (€/kW día)" for i in P6] + [f"Consumo P{i} (€/kWh)" for i in P6]
 GAS = ["Compañía", "Tarifa", "Peaje", "Coste fijo (€/mes)", "Consumo (€/kWh)"]
 HOJAS = {
-    "Luz hogar": LUZ + FIN + MES + INT,
-    "Gas hogar": GAS + FIN + MES + INT,
+    "Luz hogar": LUZ + VAR + FIN + MES + INT,
+    "Gas hogar": GAS + VAR + FIN + MES + INT,
     "Luz negocio 2.0TD": LUZ + VAR + FIN + MES[1:] + INT,
     "Luz negocio 3.0TD": LUZ6 + VAR + FIN + MES[1:] + INT,
     "Luz negocio 6.1TD": LUZ6 + VAR + FIN + MES[1:] + INT,
@@ -59,13 +59,13 @@ def cabecera(f, celdas):
 for a, n in zip("ABCDE", (30, 24, 24, 24, 24)): w.column_dimensions[a].width = n
 texto(1, "Precios de YoSíAhorro", bold=True, size=18, color=NOCHE); w.row_dimensions[1].height = 30
 for f, t in enumerate(["1. Escribe una fila por tarifa en la hoja que le toque. Si no tienes tarifas de un tipo, deja esa hoja vacía.",
-    "2. Pon todos los precios SIN impuestos y en las unidades del encabezado. En hogar, solo tarifas de precio fijo.",
+    "2. Pon todos los precios SIN impuestos y en las unidades del encabezado.",
     "3. En gas, añade una fila por cada peaje que ofrezca la tarifa.",
     "4. Marca Recomendada en las que quieras enseñar primero: hasta 4 de hogar y hasta 2 de negocio.",
     "5. Meses antes de avisar es solo para nosotros: no sale en la web ni lo ve el cliente.",
     "6. Luz de negocio: 2.0TD hasta 15 kW, 3.0TD si pasa de 15 kW en algún periodo, 6.1TD en alta tensión hasta 30 kV.",
     "7. Si una oferta se retira, no borres la fila: pon No en Disponible. Así deja de ofrecerse, pero no perdemos sus datos.",
-    "8. Si es de negocio y cambia de precio cada mes, pon Sí en Precio variable y mándanos los precios nuevos cada mes.",
+    "8. Si una tarifa cambia de precio cada mes, pon Sí en Precio variable y mándanos los precios nuevos cada mes.",
     "9. Guarda el archivo y adjúntalo en el chat del proyecto."], 3): texto(f, t)
 
 hogar = [f"'{h}'" for h in ("Luz hogar", "Gas hogar")]; negocio = [f"'{h}'" for h in list(HOJAS)[2:]]
