@@ -12,3 +12,11 @@ El servidor publicado lleva un cambio hecho a mano sobre el código empaquetado 
 ## Mercado (OMIE y MIBGAS)
 
 `servidor/mercado.js` lee los precios cada hora con el mismo cron que la limpieza, y solo pide lo que falta en los últimos 10 días. Los guarda en la tabla `mercado` de D1. La página es `web/mercado.html` y lee `/api/mercado`. Si una fuente cambia de formato, el error sale en los registros del Worker con la palabra "mercado" y la web sigue mostrando el último dato con su fecha.
+
+## Subir un servidor nuevo
+
+El código empaquetado no cabe en una llamada del conector. Se sube como archivo de un Worker temporal (`carga-temporal`), que lo copia a R2 (`despliegue/w.js`) al visitar una ruta secreta de yosiahorro.com. Después el conector lo lee, comprueba su huella y publica `yosiahorro`. Al acabar se borran la ruta, el Worker temporal y el archivo. Publicar siempre con `keep_bindings: ["secret_text"]` para no perder los secretos. Antes, aplicar en D1 las migraciones nuevas.
+
+## Seguimiento de clientes
+
+`servidor/clientes.js` y `servidor/correo.js`. Con precios nuevos, la tarea de cada hora prepara los avisos y manda un resumen. Nada sale sin el visto bueno en /panel/avisos. A clientes de verdad solo se escribe con MODO "real", ENVIO_CLIENTES "si" y el secreto BREVO_CLAVE.
