@@ -49,10 +49,10 @@ export function pagina(d, escala = 2) {
   t("Estudio personalizado", D, 84, { z: 27, w: 700, a: "right" }); t(d.hoy, D, 117, { z: 23, a: "right" });
   t("Hecho a medida para", M, 214, { z: 32, w: 600 });
   t(d.nombre, M - 3, 298, { z: 90, w: 700, f: G, max: D - M });
-  p(d.base, M, 352, 1000, { z: 26, lineas: 2 });
+  t(d.base, M, 352, { z: 26, max: D - M });
 
   // El ahorro
-  t("Tu ahorro al año", M, 446, { z: 32, w: 700 });
+  t(`Tu ahorro al año${d.iva}`, M, 446, { z: 32, w: 700 });
   cifra(ent(d.anual), M - 10, 672, 276, 690, TINTA);
   caja(796, 412, D - 796, 264, 22, TINTA);
   t("Cada mes", 834, 468, { z: 32, w: 700, c: "#fff" });
@@ -61,7 +61,7 @@ export function pagina(d, escala = 2) {
 
   // Dos tiques: su largo es lo que cuesta cada factura
   const x1 = M, wT = 226, x2 = M + wT + 26, y0 = 838, hT = 420, k = d.nuevo.tot / d.total, h2 = Math.max(112, hT * k);
-  t("Esta misma factura", M, 802, { z: 32, w: 700, f: G });
+  t(`Esta misma factura${d.iva}`, M, 802, { z: 32, w: 700, f: G });
   P.tique(x1, y0, wT, hT, CORAL); P.tique(x2, y0, wT, h2, VIVO);
   t("Hoy pagas", x1 + 22, y0 + 42, { z: 23, w: 600 }); t(eur(d.total), x1 + 22, y0 + 88, { z: 42, w: 700, f: G, max: wT - 40 });
   t("Pagarías", x2 + 22, y0 + 42, { z: 23, w: 600 }); t(eur(d.nuevo.tot), x2 + 22, y0 + 88, { z: 42, w: 700, f: G, max: wT - 40 });
@@ -82,13 +82,13 @@ export function pagina(d, escala = 2) {
   y += 14;
   for (const l of L) {
     g.fillStyle = RAYA; g.fillRect(X, y, A, 1.5);
-    const b = y + (l.sub ? hf * .44 : hf * .62);
-    t(l.n, X, b, { z: 23, w: 600, max: antes ? A - 262 : A - 150 }); if (l.sub) t(l.sub, X, b + 23, { z: 18, c: SUAVE, max: antes ? A - 262 : A - 150 });
+    const b = y + (l.sub ? (hf < 48 ? 18 : hf * .44) : hf * .62);
+    t(l.n, X, b, { z: 23, w: 600, max: antes ? A - 262 : A - 150 }); if (l.sub) t(l.sub, X, b + (hf < 48 ? 18 : 23), { z: hf < 48 ? 16 : 18, c: SUAVE, max: antes ? A - 262 : A - 150 });
     if (antes) t(l.antes, cA, b, { z: 23, c: SUAVE, a: "right" }); t(l.v, D, b, { z: 23, w: 600, a: "right" }); y += hf;
   }
   g.fillStyle = TINTA; g.fillRect(X, y, A, 3);
   // No puede pisar el recuadro de condiciones (empieza en 1330)
-  t("Total con impuestos", X, y + 38, { z: 25, w: 700 }); if (antes) t(eur(d.total), cA, y + 38, { z: 24, w: 600, c: SUAVE, a: "right" }); t(eur(d.nuevo.tot), D, y + 38, { z: 30, w: 700, f: G, c: TEXTO, a: "right" });
+  t(d.iva ? "Total sin IVA" : "Total con impuestos", X, y + 38, { z: 25, w: 700 }); if (antes) t(eur(d.total), cA, y + 38, { z: 24, w: 600, c: SUAVE, a: "right" }); t(eur(d.nuevo.tot), D, y + 38, { z: 30, w: 700, f: G, c: TEXTO, a: "right" });
 
   // Condiciones
   const yc = 1330, hc = 150, cols = [218, 258, 266], total = D - M; let x = M;
@@ -103,11 +103,11 @@ export function pagina(d, escala = 2) {
   // Lo que hace suyo este estudio: cómo gasta, o la nota del gestor
   y = 1534;
   if (d.reparto) {
-    t("Así usas tú la luz", M, y, { z: 23, w: 700 });
-    const col = [CORAL, SOL, VIVO], tot = d.reparto.reduce((s, r) => s + r.kwh, 0), an = d.nota ? 500 : total; let q = M;
+    t(d.negocio ? "Así usa la luz tu negocio" : "Así usas tú la luz", M, y, { z: 23, w: 700 });
+    const col = { Punta: CORAL, Llano: SOL, Valle: VIVO, P1: CORAL, P2: "#ffb98a", P3: SOL, P4: "#c9ee8f", P5: "#7fe9bd", P6: VIVO }, tot = d.reparto.reduce((s, r) => s + r.kwh, 0), an = d.nota ? 500 : total, corto = d.nota && d.reparto.length > 3; let q = M;
     g.save(); g.beginPath(); g.roundRect(M, y + 15, an, 34, 8); g.clip();
-    d.reparto.forEach((r, i) => { const w = r.kwh / tot * an; g.fillStyle = col[i]; g.fillRect(q, y + 15, w, 34); if (w > 58) t(`${ent(r.kwh / tot * 100)} %`, q + w / 2, y + 39, { z: 19, w: 700, a: "center" }); q += w; }); g.restore();
-    q = M; d.reparto.forEach((r, i) => { caja(q, y + 65, 15, 15, 4, col[i]); q += 23 + t(`${r.n}, ${nf(r.kwh, r.kwh % 1 ? 1 : 0)} kWh`, q + 23, y + 79, { z: 18, c: SUAVE }) + 24; });
+    d.reparto.forEach(r => { const w = r.kwh / tot * an; g.fillStyle = col[r.n]; g.fillRect(q, y + 15, w, 34); if (w > 58) t(`${ent(r.kwh / tot * 100)} %`, q + w / 2, y + 39, { z: 19, w: 700, a: "center" }); q += w; }); g.restore();
+    q = M; d.reparto.forEach(r => { caja(q, y + 65, 15, 15, 4, col[r.n]); q += 23 + t(`${r.n}, ${nf(r.kwh, r.kwh % 1 ? 1 : 0)}${corto ? "" : " kWh"}`, q + 23, y + 79, { z: corto ? 16 : 18, c: SUAVE }) + (corto ? 9 : 24); });
   }
   if (d.nota) { const xn = d.reparto ? X : M, an = D - xn; t(`Nota de ${d.gestor || "YoSíAhorro"}`, xn, y, { z: 23, w: 700, max: an }); p(d.nota, xn, y + 34, an, { z: 22, lineas: 2, alto: 30 }); }
 
@@ -124,7 +124,7 @@ export function movil(d, escala = 1) {
   g.fillStyle = VIVO; g.fillRect(0, 0, W, H);
   P.encaja(d.marca, M, 64, 380, 78, true); t("Estudio personalizado", D, 114, { z: 34, w: 700, a: "right", max: 420 });
   t("Hecho a medida para", M, 246, { z: 40, w: 600 }); t(d.nombre, M - 3, 342, { z: 100, w: 700, f: G, max: A });
-  t("Tu ahorro al año", M, 462, { z: 42, w: 700 }); cifra(ent(d.anual), M - 14, 756, 380, A + 14, TINTA);
+  t(`Tu ahorro al año${d.iva}`, M, 462, { z: 42, w: 700 }); cifra(ent(d.anual), M - 14, 756, 380, A + 14, TINTA);
   caja(M, 812, A, 186, 28, TINTA); t("Cada mes", M + 40, 892, { z: 40, w: 700, c: "#fff" }); t("menos en tu factura", M + 40, 944, { z: 35, w: 500, c: "#b9dccb" }); cifra(ent(d.mensual), D - 40, 954, 146, 470, VIVO, "right");
 
   // Compañía, hoy y nueva
@@ -138,7 +138,7 @@ export function movil(d, escala = 1) {
   const hc = 164, wc = (A - 20) / 2;
   condiciones(d).forEach(([n, v, s], i) => { const x = M + i % 2 * (wc + 20), y = 1440 + (i >> 1) * (hc + 20), u = i === 3; caja(x, y, wc, hc, 22, u ? SOL : HONDO); t(n, x + 28, y + 48, { z: 29, w: 600, c: u ? TINTA : "#b9dccb", max: wc - 56 }); t(v, x + 28, y + 103, { z: u ? 56 : 44, w: 700, f: G, c: u ? TINTA : "#fff", max: wc - 56 }); if (s) t(s, x + 28, y + 143, { z: 27, c: u ? TINTA : "#b9dccb", max: wc - 56 }); });
   t([d.gestor, d.telefono || "yosiahorro.com"].filter(Boolean).join(", "), M, 1848, { z: 33, w: 700, max: A });
-  t("Ahorro estimado si gastas lo mismo todo el año. Impuestos incluidos.", M, 1888, { z: 25, w: 500, max: A });
+  t(d.letraCorta, M, 1888, { z: 25, w: 500, max: A });
   return P.c;
 }
 
