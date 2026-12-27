@@ -138,9 +138,13 @@ footer{background:light-dark(#06402a,#04100b);color:#eafbf1}footer p{margin-top:
 <p class="prueba m-demo"><b>Es una prueba: no uses documentos ni datos reales.</b> Nada sale de esta página. <button type="button" id="demo">Rellenar con datos de ejemplo</button></p>
 <p class="prueba m-prueba"><b>Estamos probando el envío.</b> No uses documentos ni datos reales.</p>
 <form id="fc" novalidate>
+<fieldset id="bem" hidden><h3 style="margin-bottom:12px">Tu negocio</h3><div class="seg" role="radiogroup" aria-label="Tipo de titular" aria-describedby="e-tsoc"><label><input type="radio" name="tit" id="tsoc" value="sociedad"><span>Sociedad</span></label><label><input type="radio" name="tit" id="taut" value="autonomo"><span>Autónomo</span></label></div><div class="err" id="e-tsoc"></div>
+<div class="g" id="bti" style="margin-top:14px" hidden><div class="w"><label class="f" for="tnom" id="ltnom">Razón social</label><input id="tnom" autocomplete="organization" maxlength="120" aria-describedby="e-tnom"><div class="err" id="e-tnom"></div></div>
+<div id="bnif"><label class="f" for="tnif" id="ltnif">CIF</label><input id="tnif" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" aria-describedby="e-tnif"><div class="err" id="e-tnif"></div></div>
+<div id="btr"><label class="f" for="trep">Nombre del representante</label><input id="trep" autocomplete="name" maxlength="120" aria-describedby="e-trep"><div class="err" id="e-trep"></div></div></div></fieldset>
 <h3>Tus documentos</h3>
-<div class="g"><div><label class="f" for="d1">DNI por delante</label><label class="up" for="d1" id="n-d1">Foto o PDF</label><input id="d1" type="file" accept="image/*,application/pdf" aria-describedby="e-d1"><div class="err" id="e-d1"></div></div>
-<div><label class="f" for="d2">DNI por detrás</label><label class="up" for="d2" id="n-d2">Foto o PDF</label><input id="d2" type="file" accept="image/*,application/pdf" aria-describedby="e-d2"><div class="err" id="e-d2"></div></div>
+<div class="g"><div><label class="f" for="d1" id="ld1">DNI por delante</label><label class="up" for="d1" id="n-d1">Foto o PDF</label><input id="d1" type="file" accept="image/*,application/pdf" aria-describedby="e-d1"><div class="err" id="e-d1"></div></div>
+<div><label class="f" for="d2" id="ld2">DNI por detrás</label><label class="up" for="d2" id="n-d2">Foto o PDF</label><input id="d2" type="file" accept="image/*,application/pdf" aria-describedby="e-d2"><div class="err" id="e-d2"></div></div>
 <div class="w"><label class="f" for="d3">Factura completa</label><label class="up" for="d3" id="n-d3">Un PDF o fotos de todas las páginas</label><input id="d3" type="file" multiple accept="image/*,application/pdf" aria-describedby="e-d3"><div class="err" id="e-d3"></div></div></div>
 <h3>Tus datos</h3>
 <div class="g"><div><label class="f" for="correo">Correo electrónico</label><input id="correo" type="email" autocomplete="email" aria-describedby="e-correo"><div class="err" id="e-correo"></div></div>

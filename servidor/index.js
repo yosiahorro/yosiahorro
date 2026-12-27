@@ -37,6 +37,24 @@ export function tipoReal(b) {
   return null;
 }
 
+export const nifValido = v => { const m = /^([XYZ]?)(\d{7,8})([A-Z])$/.exec(v); return !!m && (m[1] + m[2]).length === 8 && "TRWAGMYFPDXBNJZSQVHLCKE"[Number(({ X: 0, Y: 1, Z: 2 }[m[1]] ?? "") + m[2]) % 23] === m[3]; };
+export function cifValido(v) {
+  const m = /^([ABCDEFGHJNPQRSUVW])(\d{7})([0-9A-J])$/.exec(v);
+  if (!m) return false;
+  const suma = [...m[2]].reduce((t, c, i) => { const n = c * (i % 2 ? 1 : 2); return t + (n > 9 ? n - 9 : n); }, 0), d = (10 - suma % 10) % 10, letra = "JABCDEFGHI"[d];
+  return /[NPQRSW]/.test(m[1]) ? m[3] === letra : /[ABEH]/.test(m[1]) ? m[3] === String(d) : m[3] === String(d) || m[3] === letra;
+}
+// Quién contrata cuando la oferta es de negocio
+export function titularValido(t) {
+  const txt = v => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "", s = t?.tipo === "sociedad";
+  if (!s && t?.tipo !== "autonomo") throw new Fallo(400, "Marca si eres sociedad o autónomo.");
+  const r = { tipo: t.tipo, nombre: txt(t.nombre), nif: txt(t.nif) };
+  if (r.nombre.length < 3 || r.nombre.length > 120) throw new Fallo(400, s ? "Revisa la razón social." : "Revisa el nombre.");
+  if (!(s ? cifValido : nifValido)(r.nif)) throw new Fallo(400, `Revisa el ${s ? "CIF" : "NIF"}.`);
+  if (s) { r.representante = txt(t.representante); if (r.representante.length < 5 || r.representante.length > 120) throw new Fallo(400, "Revisa el nombre del representante."); }
+  return r;
+}
+
 function valida(e) {
   if (!e || typeof e !== "object" || !Object.hasOwn(CAMPOS, e.tipo)) throw new Fallo(400, "Solicitud no válida.");
   if (e.acepta !== true) throw new Fallo(400, "Falta aceptar las condiciones.");
@@ -69,7 +87,7 @@ function valida(e) {
 async function conTarifa(env, origen, e, d) {
   if (!e.elegida) return;
   const { tarifa, motivo } = buscaTarifa(await (await env.ASSETS.fetch(`${origen}/tarifas.json`)).json(), e.elegida);
-  if (tarifa) { d.tarifa = tarifa; if (e.tipo !== "negocio") d.oferta = titulo(tarifa); if (tarifa.ambito === "negocio") delete d.avisos; }
+  if (tarifa) { d.tarifa = tarifa; if (e.tipo !== "negocio") d.oferta = titulo(tarifa); if (tarifa.ambito === "negocio") { delete d.avisos; if (e.tipo === "contrato") d.titular = titularValido(e.titular); } }
   else if (e.tipo !== "negocio") throw new Fallo(409, motivo === "cambio" ? "Los precios de esta oferta acaban de cambiar. Revisa los nuevos y vuelve a enviarlo." : "Esta oferta ya no está disponible. Elige otra de la lista. No se ha enviado nada.", "oferta");
 }
 
@@ -86,7 +104,7 @@ async function avisa(env, s) {
   const d = JSON.parse(s.datos);
   try {
     await env.CORREO.send({ from: env.AVISO_DESDE, to: env.AVISO_PARA, subject: `${s.modo === "prueba" ? "[Prueba] " : ""}${que} en YoSíAhorro`,
-      text: `${que}.\n\n${d.tarifa ? enTexto(d.tarifa) : `Oferta: ${d.oferta || "sin elegir"}`}\n\nVer los datos en tu panel privado:\n${env.WEB}/panel/${s.id}\n` });
+      text: `${que}.\n\n${d.tarifa ? enTexto(d.tarifa) : `Oferta: ${d.oferta || "sin elegir"}`}${d.titular ? `\nTitular: ${d.titular.tipo === "sociedad" ? "sociedad" : "autónomo"}` : ""}\n\nVer los datos en tu panel privado:\n${env.WEB}/panel/${s.id}\n` });
     await env.DB.prepare("UPDATE solicitudes SET avisada = 1 WHERE id = ?").bind(s.id).run();
     return true;
   } catch (e) { console.error("aviso no enviado", s.id, e.message); return false; }
@@ -191,7 +209,7 @@ export async function panel(req, env, url) {
   if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p);
   if (!p.length) {
     const { results } = await env.DB.prepare("SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.datos, r.resultado FROM solicitudes s LEFT JOIN resultados r ON r.ref = s.id WHERE s.estado <> 'incompleta' ORDER BY s.estado = 'hecha', s.creada DESC LIMIT 300").all();
-    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.resultado && s.resultado !== "pendiente" ? `<br>${textoResultado(s.resultado)}` : s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
+    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.titular?.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.resultado && s.resultado !== "pendiente" ? `<br>${textoResultado(s.resultado)}` : s.estado === "hecha" ? "<br>Hecha" : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
   }
   const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta'").bind(p[0]).first();
   if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel'>Volver</a></p>", 404);
@@ -209,7 +227,7 @@ export async function panel(req, env, url) {
   if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer. En el análisis solo queda que hubo una solicitud, sin nada que la una a esta persona.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   let r = await resultadoDe(env, s.id); if (!r) { await anotaSolicitud(env, s); r = await resultadoDe(env, s.id); }
-  return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${fila("Nombre", esc(d.nombre))}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
+  return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${d.titular ? fila("Titular", d.titular.tipo === "sociedad" ? "Sociedad" : "Autónomo") + fila(d.titular.tipo === "sociedad" ? "Razón social" : "Nombre", esc(d.titular.nombre)) + fila(d.titular.tipo === "sociedad" ? "CIF" : "NIF", esc(d.titular.nif)) + fila("Representante", esc(d.titular.representante)) : ""}${fila("Nombre", esc(d.nombre))}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
 ${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>${d.tarifa ? enHtml(d.tarifa) : ""}
 <h2>¿En qué acabó?</h2>${botones(r, "solicitud")}${d.avisos ? `<p class="s">Pidió avisos: si contrata, guarda también su tarifa en <a href="/panel/clientes">Clientes</a>.</p>` : ""}
 <form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form><form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>`);
