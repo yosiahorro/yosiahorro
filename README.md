@@ -21,6 +21,6 @@ Las páginas `web/legal/aviso-legal.html` y `web/legal/privacidad.html` están p
 
     python3 herramientas/actualizar.py precios.xlsx web/tarifas.json privado/condiciones.json
 
-La hoja lleva luz (hogar, 2.0TD, 3.0TD y 6.1TD) y gas (RL.1 a RL.5). Las tarifas de negocio, que la web todavía no enseña, y los datos internos van solo a `privado/`, que no se publica ni se sube aquí. También lee la plantilla antigua.
+La hoja lleva luz (hogar, 2.0TD, 3.0TD y 6.1TD) y gas (RL.1 a RL.5). Las tarifas de negocio, que la web todavía no enseña, y los datos internos van solo a `privado/`, que no se publica ni se sube aquí. Las ofertas con No en Disponible, las vencidas y las que desaparecen de la hoja dejan de ofrecerse, pero se guardan en `privado/catalogo.json`. También lee la plantilla antigua.
 
 La hoja de precios no se sube al repositorio.
