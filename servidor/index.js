@@ -1,6 +1,7 @@
 // Servidor de YoSíAhorro: recibe solicitudes, guarda los documentos en privado, avisa por correo y muestra el panel.
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { actualizaMercado, datosMercado } from "./mercado.js";
+import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
 const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
@@ -132,6 +133,20 @@ async function api(req, env, ctx, url) {
   throw new Fallo(404, "No existe.");
 }
 
+// Vista previa de una oferta compartida. Todo sale de la dirección, así que no se guarda nada.
+async function compartida(env, ctx, url) {
+  const [, codigo, png] = /^\/oferta\/([a-z0-9-]{1,150})(\.png)?$/.exec(url.pathname) || [], clave = new Request(url.origin + url.pathname);
+  const copia = png && await caches.default.match(clave);
+  if (copia) return copia;
+  const d = codigo && await leeOferta(env, url.origin, codigo);
+  if (!d) return png ? Response.redirect(`${url.origin}/vista-previa.jpg`, 302) : new Response(null, { status: 302, headers: { location: "/" } }); // el navegador conserva lo que va tras la almohadilla
+  const cab = { "x-content-type-options": "nosniff", "x-robots-tag": "noindex", "cache-control": `public, max-age=${png ? 604800 : 300}` };
+  if (!png) return new Response(paginaOferta(url.origin, codigo, d), { headers: { ...cab, "content-type": "text/html; charset=utf-8", "referrer-policy": "strict-origin-when-cross-origin", "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'" } });
+  const r = new Response(await imagenOferta(env, url.origin, d), { headers: { ...cab, "content-type": "image/png" } });
+  ctx.waitUntil(caches.default.put(clave, r.clone()));
+  return r;
+}
+
 // ---------- Panel privado ----------
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const fecha = t => new Date(t).toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "medium", timeStyle: "short" });
@@ -191,6 +206,7 @@ export default {
     const url = new URL(req.url);
     try {
       if (url.pathname.startsWith("/api/")) return await api(req, env, ctx, url);
+      if (url.pathname.startsWith("/oferta/")) return await compartida(env, ctx, url);
       if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
       if (!await quien(req, env)) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
       return await panel(req, env, url);
