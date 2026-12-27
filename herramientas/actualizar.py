@@ -1,7 +1,8 @@
 """Pasa la plantilla de precios, nueva o antigua, a tarifas.json. Si hay un error, no escribe nada.
 Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condiciones.json]
 
-tarifas.json es PÚBLICO. Los meses antes de avisar son internos: van solo al tercer archivo, que no se sube a GitHub ni a web/."""
+tarifas.json es PÚBLICO. Los meses antes de avisar son internos: van solo al tercer archivo, que no se sube a GitHub ni a web/.
+Junto a él se escribe tarifas-panel.json, con las tarifas de negocio, que la web todavía no enseña."""
 import sys, json, os, re, unicodedata, datetime as dt
 from openpyxl import load_workbook
 from hojas import es_nueva, lee
@@ -96,7 +97,7 @@ for quien, es, n in (("hogar", False, MAX_HOGAR), ("negocio", True, MAX_NEGOCIO)
     # Una tarifa de gas con varios peajes cuenta como una
     x = len({(h, slug(o)) for h, l in listas.items() if ("negocio" in h) == es for o in l if "recomendada" in o})
     if x > n: err.append(f"Hay {x} tarifas recomendadas de {quien}. El máximo es {n}")
-if meses and len(sys.argv) < 4: err.append("Hay Meses antes de avisar. Indica dónde guardarlos, fuera de web/")
+if len(sys.argv) < 4 and (meses or any(l for h, l in listas.items() if "negocio" in h)): err.append("Hay tarifas de negocio o Meses antes de avisar. Indica dónde guardarlos, en la carpeta privado/")
 publico, privado = os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
 if privado and "privado" not in privado.split(os.sep): err.append("El tercer archivo debe ir en la carpeta privado/")
 if err: sys.exit("No se ha actualizado nada:\n" + "\n".join(err))
@@ -104,9 +105,11 @@ if err: sys.exit("No se ha actualizado nada:\n" + "\n".join(err))
 # Si hay un vídeo de la oferta junto a la web, se enlaza solo
 video = "oferta-mes.mp4" if os.path.exists(os.path.join(os.path.dirname(publico), "oferta-mes.mp4")) else None
 t = dict(video=video, actualizado=dt.date.today().isoformat(), ejemplo=False, luz=listas["Luz hogar"], gas=listas["Gas hogar"])
-if nueva: t["negocio"] = dict(luz2=listas["Luz negocio 2.0TD"], luz3=listas["Luz negocio 3.0TD"], luz6=listas["Luz negocio 6.1TD"], gas=listas["Gas negocio"])
+panel = dict(actualizado=t["actualizado"], luz=t["luz"], gas=t["gas"])
+if nueva: panel["negocio"] = dict(luz2=listas["Luz negocio 2.0TD"], luz3=listas["Luz negocio 3.0TD"], luz6=listas["Luz negocio 6.1TD"], gas=listas["Gas negocio"])
 json.dump(t, open(publico, "w"), ensure_ascii=False, indent=1)
 if privado and nueva:
     os.makedirs(os.path.dirname(privado), exist_ok=True)
     json.dump(dict(actualizado=t["actualizado"], mesesAntesDeAvisar=meses), open(privado, "w"), ensure_ascii=False, indent=1)
+    json.dump(panel, open(os.path.join(os.path.dirname(privado), "tarifas-panel.json"), "w"), ensure_ascii=False, indent=1)
 print(", ".join(f"{h}: {len(l)}" for h, l in listas.items()))

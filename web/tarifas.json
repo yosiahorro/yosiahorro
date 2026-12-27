@@ -70,6 +70,22 @@
    "consumo": [
     0.122
    ]
+  },
+  {
+   "compania": "Endesa",
+   "tarifa": "24 h Premium",
+   "duracion": 12.0,
+   "permanencia": 12.0,
+   "factura": "Electrónica o papel",
+   "hasta": "2027-01-05",
+   "comentario": "",
+   "potencia": [
+    0.10998,
+    0.06303
+   ],
+   "consumo": [
+    0.126706
+   ]
   }
  ],
  "gas": []
