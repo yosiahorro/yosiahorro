@@ -79,12 +79,12 @@ function reune() {
     ...extra ? [{ n: c.exc && c.rea ? "Excesos y reactiva" : c.exc ? "Excesos de potencia" : "Energía reactiva", sub: "Igual que en tu factura", v: eur(extra), antes: antes && eur(extra) }] : [],
     ...antes ? [{ n: "Impuestos y otros", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra), antes: resto(total, ip, ic, extra) }]
       : [{ n: luz ? "Contador y bono social" : "Alquiler del contador", v: eur(nuevo.cont + nuevo.bono) }, { n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: eur(nuevo.esp) }, { n: "IVA del 21 %", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra, nuevo.cont + nuevo.bono, nuevo.esp) }]];
-  return { nombre, o, nuevo, aviso: vivas().find(x => x.id === elegida)?.aviso, cuentas: cuentas(c, o, nuevo, { luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
+  const variable = !o.duracion; return { nombre, o, nuevo, variable, aviso: vivas().find(x => x.id === elegida)?.aviso, cuentas: cuentas(c, o, nuevo, { luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
     base: `Calculado con los datos de tu factura: ${cons} kWh en ${c.dias} días${luz ? ` y ${pot} kW contratados` : ""}.`,
     reparto: s6 ? (c.kwh.filter(x => x > 0).length > 1 ? c.kwh.map((v, i) => ({ n: `P${i + 1}`, kwh: v })).filter(r => r.kwh > 0) : null) : luz && !c.uno ? [["Punta", c.c1], ["Llano", c.c2], ["Valle", c.c3]].map(([n, v]) => ({ n, kwh: v })) : null,
     nota: $("nota").value.trim(), gestor: $("gestor").value.trim(), telefono: $("telefono").value.trim(),
-    letraCorta: `Ahorro estimado si gastas lo mismo todo el año. ${neg() ? "IVA y demás impuestos incluidos." : "Impuestos incluidos."}`,
-    letra: `Ahorro estimado${s6 ? ` a partir de una factura: en ${PEAJE[$("peaje").value]}, los periodos cambian según el mes` : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${neg() ? "IVA y demás impuestos de hoy incluidos." : "Impuestos de hoy incluidos."} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
+    letraCorta: variable ? "Precio variable: el ahorro es una estimación con los precios de hoy y puede cambiar. Impuestos incluidos." : `Ahorro estimado si gastas lo mismo todo el año. ${neg() ? "IVA y demás impuestos incluidos." : "Impuestos incluidos."}`,
+    letra: variable ? `Precio variable: puede subir o bajar, y el ahorro no está garantizado. Estimado con una factura y los precios de hoy, ${neg() ? "IVA y demás impuestos incluidos" : "impuestos incluidos"}.${est ? " Reparto de horas estimado." : ""} Este estudio vale hasta el ${pz.fecha}.` : `Ahorro estimado${s6 ? ` a partir de una factura: en ${PEAJE[$("peaje").value]}, los periodos cambian según el mes` : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${neg() ? "IVA y demás impuestos de hoy incluidos." : "Impuestos de hoy incluidos."} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
 }
 
 // Cada línea de la factura nueva, los precios medios de hoy y lo que mueve cada céntimo
@@ -106,7 +106,7 @@ function cuentas(c, o, nuevo, { luz, s6, kwh, ip, ic, antes, kw, resto }) {
   const en = nuevo.con >= nuevo.pot, parte = Math.round(Math.max(nuevo.con, nuevo.pot) / (nuevo.base + 0) * 100);
   return { uso, resto: re, media, centimo, peso: { t: "Lo que más pesa", v: en ? "La energía" : luz ? "La potencia" : "El término fijo", s: `${parte} % de tu factura sin IVA` },
     explica: `Es el total de la factura dividido entre los ${nf(kwh, kwh % 1 ? 1 : 0)} kWh que has gastado. Así comparas los dos precios con todo dentro: ${luz ? "potencia, energía" : "término fijo, energía"}, contador e impuestos.`,
-    letra: `Precios de la tarifa sin impuestos; los impuestos van en sus líneas.${est ? " El reparto del consumo por horas es estimado." : ""} Cada línea se redondea al céntimo, así que la suma puede variar en algún céntimo. Los importes al año suponen que gastas lo mismo todo el año.` };
+    letra: `${o.duracion ? "Precios de la tarifa sin impuestos" : "Precios de hoy, sin impuestos, que pueden cambiar"}; los impuestos van en sus líneas.${est ? " El reparto del consumo por horas es estimado." : ""} Cada línea se redondea al céntimo, así que la suma puede variar en algún céntimo. Los importes al año suponen que gastas lo mismo todo el año.` };
 }
 const precio6 = v => nf(v, 6).replace(/(,\d{4}\d*?)0+$/, "$1");
 
@@ -117,7 +117,7 @@ function ofertas() {
   if (elegida && elegida !== "*" && !l.some(x => x.id === elegida)) { if (aMano || abierta) elegida = "*"; else { const n = marca($("compania").value + " " + $("tarifa").value), x = l.find(x => slug(x.o) === n); elegida = null; elige(x?.id ?? null); elegida = x?.id ?? null; } }
   if (!elegida && c && l[0]) elige(l[0].id);
   const logo = n => { const m = marca(n), d = dibujos[m]; return `<i class="${d?.claro ? "os" : ""}">${d ? `<img alt="" src="${LOGOS[m]}">` : esc(n)}</i>`; }, foco = document.activeElement?.name === "o";
-  $("ofertas").innerHTML = `<legend hidden>Oferta</legend>` + l.map(({ o, id, ah }) => `<label><input type="radio" name="o" value="${id}"${elegida === id ? " checked" : ""}><span>${logo(o.compania)}<span><b>${esc(o.compania)}</b><small>${esc(o.tarifa)}${o.peaje ? `, ${esc(o.peaje)}` : ""}${o.guardada ? `<br>Guardada por ti el ${corta(new Date(`${o.guardada}T12:00:00`))}` : ""}${o.aviso ? `<br><strong>${esc(o.aviso)}</strong>` : ""}</small></span>${ah == null ? "" : `<em class="${ah < 0 ? "no" : ""}">${ent(Math.abs(ah))} €<small>${ah < 0 ? "más" : "menos"} al año</small></em>`}</span></label>`).join("")
+  $("ofertas").innerHTML = `<legend hidden>Oferta</legend>` + l.map(({ o, id, ah }) => `<label><input type="radio" name="o" value="${id}"${elegida === id ? " checked" : ""}><span>${logo(o.compania)}<span><b>${esc(o.compania)}</b><small>${esc(o.tarifa)}${o.peaje ? `, ${esc(o.peaje)}` : ""}${o.variable || o.duracion === 0 ? "<br>Precio variable" : ""}${o.guardada ? `<br>Guardada por ti el ${corta(new Date(`${o.guardada}T12:00:00`))}` : ""}${o.aviso ? `<br><strong>${esc(o.aviso)}</strong>` : ""}</small></span>${ah == null ? "" : `<em class="${ah < 0 ? "no" : ""}">${ent(Math.abs(ah))} €<small>${ah < 0 ? "más" : "menos"} al año</small></em>`}</span></label>`).join("")
     + `<label><input type="radio" name="o" value="*"${elegida === "*" ? " checked" : ""}><span><i>+</i><span><b>Otra oferta</b><small>Escribe tú los precios</small></span></span></label>`;
   const nada = !delExcel().length, que = k() === "gas" ? `gas${rl() ? ` ${rl()}` : ""} de ${neg() ? "negocio" : "hogar"}` : neg() ? PEAJE[$("peaje").value] : "luz de hogar"; $("sinexcel").hidden = !nada; if (nada) $("sinexcel").textContent = `No hay tarifas de ${que} en tu Excel. Elige «Otra oferta» y escribe los precios.`;
   $("trl").textContent = $("rl").value ? "" : rl() ? `Por el consumo de esta factura sale ${rl()}. Compruébalo en la factura: en gas cambia mucho de invierno a verano.` : "Viene en la factura. Si no lo eliges, se calcula con el consumo y los días.";
@@ -128,7 +128,7 @@ function elige(id) {
   hasta = o?.hasta || null; for (const i of ["compania", "tarifa"]) $(i).value = o?.[i] || "";
   if (seis()) SEIS.forEach(i => { pon(`op_${i}`, o?.potencia[i - 1]); pon(`oc_${i}`, o?.consumo[i - 1]); });
   else if (k() === "luz") { [0, 1].forEach(i => pon(`op${i + 1}`, o?.potencia[i])); [0, 1, 2].forEach(i => pon(`oc${i + 1}`, o?.consumo[i])); } else { pon("ofijo", o?.fijo); pon("ocon", o?.consumo); }
-  pon("duracion", o?.duracion ?? 12); pon("permanencia", o?.permanencia ?? 0); $("factura").value = [...$("factura").options].some(x => x.value === o?.factura) ? o.factura : "Electrónica o papel";
+  pon("duracion", o?.variable ? 0 : o?.duracion ?? 12); pon("permanencia", o?.permanencia ?? 0); $("factura").value = [...$("factura").options].some(x => x.value === o?.factura) ? o.factura : "Electrónica o papel";
   if (id === "*") $("ajuste").open = true;
 }
 function tipo() {

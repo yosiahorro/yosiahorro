@@ -40,7 +40,9 @@ function pincel(ancho, alto, escala) {
 function ficha(P, l, x, y, w, h, r) {
   P.caja(x, y, w, h, r, l.claro ? TINTA : "#fff"); P.encaja(l.im, x + w * .1, y + h * .17, w * .8, h * .66);
 }
-const condiciones = d => [["Permanencia", d.o.permanencia ? `${nf(d.o.permanencia, 0)} meses` : "Ninguna", d.o.permanencia ? "" : "Te vas cuando quieras"], ["Tipo de factura", d.o.factura, ""], ["Precio fijo", d.o.duracion ? `${nf(d.o.duracion, 0)} meses` : "No", d.o.duracion ? "Mismo precio de la energía" : "El precio puede variar"], ["Duración de la oferta", d.plazo.corto, `Hasta el ${d.plazo.fecha}`]];
+// Con precio variable no se puede prometer un ahorro: se dice que es el de los precios de hoy
+const titular = d => d.variable ? "Ahorro anual a precios de hoy" : "Tu ahorro al año", cadaMes = d => d.variable ? "menos, a precios de hoy" : "menos en tu factura";
+const condiciones = d => [["Permanencia", d.o.permanencia ? `${nf(d.o.permanencia, 0)} meses` : "Ninguna", d.o.permanencia ? "" : "Te vas cuando quieras"], ["Tipo de factura", d.o.factura, ""], ...d.variable ? [["Tipo de precio", "Variable", "Puede subir o bajar"]] : [["Precio fijo", `${nf(d.o.duracion, 0)} meses`, "Mismo precio de la energía"]], ["Duración de la oferta", d.plazo.corto, `Hasta el ${d.plazo.fecha}`]];
 
 // Piezas comunes de las hojas A4 (1240 × 1754, con márgenes de 76)
 const MA = 76, DA = 1240 - MA;
@@ -84,12 +86,12 @@ export function pagina(d, escala = 2) {
   t(d.base, M, 352, { z: 26, max: D - M });
 
   // El ahorro
-  t(`Tu ahorro al año${d.iva}`, M, 446, { z: 32, w: 700 });
+  t(`${titular(d)}${d.iva}`, M, 446, { z: 32, w: 700, max: 690 });
   cifra(ent(d.anual), M - 10, 672, 276, 690, TINTA);
   caja(796, 412, D - 796, 264, 22, TINTA);
   t("Cada mes", 834, 468, { z: 32, w: 700, c: "#fff" });
   cifra(ent(d.mensual), 828, 592, 140, D - 862, VIVO);
-  t("menos en tu factura", 834, 640, { z: 25, w: 600, c: "#fff" });
+  t(cadaMes(d), 834, 640, { z: 25, w: 600, c: "#fff" });
 
   // Dos tiques: su largo es lo que cuesta cada factura
   const x1 = M, wT = 226, x2 = M + wT + 26, y0 = 838, hT = 420, k = d.nuevo.tot / d.total, h2 = Math.max(112, hT * k);
@@ -161,8 +163,8 @@ export function movil(d, escala = 1) {
   g.fillStyle = VIVO; g.fillRect(0, 0, W, H);
   P.encaja(d.marca, M, 64, 380, 78, true); t("Estudio personalizado", D, 114, { z: 34, w: 700, a: "right", max: 420 });
   t("Hecho a medida para", M, 246, { z: 40, w: 600 }); t(d.nombre, M - 3, 342, { z: 100, w: 700, f: G, max: A });
-  t(`Tu ahorro al año${d.iva}`, M, 462, { z: 42, w: 700 }); cifra(ent(d.anual), M - 14, 756, 380, A + 14, TINTA);
-  caja(M, 812, A, 186, 28, TINTA); t("Cada mes", M + 40, 892, { z: 40, w: 700, c: "#fff" }); t("menos en tu factura", M + 40, 944, { z: 35, w: 500, c: "#b9dccb" }); cifra(ent(d.mensual), D - 40, 954, 146, 470, VIVO, "right");
+  t(`${titular(d)}${d.iva}`, M, 462, { z: 42, w: 700 }); cifra(ent(d.anual), M - 14, 756, 380, A + 14, TINTA);
+  caja(M, 812, A, 186, 28, TINTA); t("Cada mes", M + 40, 892, { z: 40, w: 700, c: "#fff" }); t(cadaMes(d), M + 40, 944, { z: 35, w: 500, c: "#b9dccb" }); cifra(ent(d.mensual), D - 40, 954, 146, 470, VIVO, "right");
 
   // Compañía, hoy y nueva
   caja(M, 1026, A, 386, 28, "#fff"); const xt = d.logo ? M + 400 : M + 34, at = D - 34 - xt;
