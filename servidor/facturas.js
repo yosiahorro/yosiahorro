@@ -48,7 +48,7 @@ async function prepara(env, e) {
   const emisor = await lee(env, "factura:emisor"); if (!emisor?.nif) throw new Dato("Antes de emitir, guarda tus datos.");
   const { nombre, nif, direccion, correo, iban } = emisor, cliente = persona(e?.cliente, "del cliente");
   if (!fechaValida(e.fecha)) throw new Dato("Revisa la fecha.");
-  if (e.fecha > hoy() && !e.muestra) throw new Dato("La fecha no puede ser posterior a hoy.");
+  if (e.fecha > hoy()) throw new Dato("La fecha no puede ser posterior a hoy.");
   if (!IRPF.includes(e.irpf)) throw new Dato("Revisa la retención de IRPF.");
   if (!Array.isArray(e.lineas) || !e.lineas.length || e.lineas.length > 300) throw new Dato("Añade al menos una línea.");
   const lineas = e.lineas.map((l, i) => {
@@ -70,17 +70,9 @@ async function prepara(env, e) {
   return { datos, rectifica };
 }
 
-// El PDF, igual para las facturas y para las muestras
-const hazPdf = (f, titulo) => enPdf(dibuja(f), titulo);
-// Una muestra no gasta número ni se guarda. Solo sirve para ver cómo queda el PDF
-async function muestra(env, e) {
-  const { datos } = await prepara(env, { ...e, rectifica: null, muestra: true });
-  return new Response(hazPdf({ ...datos, muestra: true, fecha: e.fecha }, "Muestra de factura"), { headers: { ...cab, "content-type": "application/pdf", "content-disposition": 'attachment; filename="Muestra de factura.pdf"' } });
-}
-
 async function pdfDe(env, f) {
   if (f.pdf) return f.pdf;
-  const numero = numeroDe(f.serie, f.numero), pdf = btoa(hazPdf({ ...JSON.parse(f.datos), numero, fecha: f.fecha }, `Factura ${numero}`));
+  const numero = numeroDe(f.serie, f.numero), pdf = btoa(enPdf(dibuja({ ...JSON.parse(f.datos), numero, fecha: f.fecha }), `Factura ${numero}`));
   await env.DB.prepare("UPDATE facturas SET pdf = ? WHERE id = ? AND pdf IS NULL").bind(pdf, f.id).run();
   return pdf;
 }
@@ -90,7 +82,7 @@ async function emite(env, e) {
   const mia = () => env.DB.prepare("SELECT * FROM facturas WHERE id = ?").bind(e.id).first();
   let f = await mia(); // si el navegador repite el envío, se devuelve la que ya se hizo
   if (!f) {
-    const { datos, rectifica } = await prepara(env, { ...e, muestra: false }), serie = serieDe(e.fecha, !!rectifica), emisor = await lee(env, "factura:emisor");
+    const { datos, rectifica } = await prepara(env, e), serie = serieDe(e.fecha, !!rectifica), emisor = await lee(env, "factura:emisor");
     const u = await env.DB.prepare("SELECT max(fecha) fecha FROM facturas WHERE serie = ?").bind(serie).first();
     if (u?.fecha > e.fecha) throw new Dato(`La fecha no puede ser anterior a la última factura, del ${u.fecha.split("-").reverse().join("/")}.`);
     // El número se calcula al guardar, en la misma orden, para que no haya huecos ni repetidos
@@ -108,7 +100,7 @@ async function corrige(env, e) {
   const lee = () => env.DB.prepare("SELECT * FROM facturas WHERE id = ?").bind(e.id).first(), f = ID.test(e?.id) && await lee(); if (!f) throw new Dato("No encuentro esa factura.", 404);
   const ya = await env.DB.prepare("SELECT serie, numero FROM facturas WHERE rectifica = ?").bind(f.id).first(); if (ya) throw new Dato(`Esa factura ya está rectificada por la ${numeroDe(ya.serie, ya.numero)}. Edita esa.`, 409);
   const antes = JSON.parse(f.datos), motivo = txt(e.motivo, 240, "qué has corregido");
-  const { datos } = await prepara(env, { ...e, muestra: false, rectifica: null, permiteCero: !!f.rectifica }); if (antes.rectifica) datos.rectifica = antes.rectifica;
+  const { datos } = await prepara(env, { ...e, rectifica: null, permiteCero: !!f.rectifica }); if (antes.rectifica) datos.rectifica = antes.rectifica;
   if (serieDe(e.fecha, !!f.rectifica) !== f.serie) throw new Dato("La fecha tiene que ser del mismo año que la factura, porque el número es de ese año.");
   const v = await env.DB.prepare("SELECT (SELECT max(fecha) FROM facturas WHERE serie = ?1 AND numero < ?2) antes, (SELECT min(fecha) FROM facturas WHERE serie = ?1 AND numero > ?2) luego").bind(f.serie, f.numero).first(), dia = x => x.split("-").reverse().join("/");
   if (v.antes > e.fecha || antes.rectifica?.fecha > e.fecha) throw new Dato(`La fecha no puede ser anterior al ${dia(v.antes > (antes.rectifica?.fecha || "") ? v.antes : antes.rectifica.fecha)}.`);
@@ -126,7 +118,6 @@ async function reparte(req, env, p) {
   const m = req.method, cuerpo = async () => { const t = await req.text(); if (t.length > 120000) throw new Dato("Son demasiados datos.", 413); try { return JSON.parse(t); } catch { throw new Dato("Datos no válidos."); } };
   if (p[0] === "datos" && m === "GET") return json(await todo(env));
   if (p[0] === "emitir" && m === "POST") return json(await emite(env, await cuerpo()));
-  if (p[0] === "muestra" && m === "POST") return await muestra(env, await cuerpo());
   if (p[0] === "corregir" && m === "POST") return json(await corrige(env, await cuerpo()));
   if (p[0] === "emisor" && m === "PUT") { const antes = await lee(env, "factura:emisor"); await pon(env, "factura:emisor", { ...emisorValido(await cuerpo()), inicial: antes?.inicial || 1 }); return json({ ok: true }); }
   if (p[0] === "pdf" && m === "GET" && ID.test(p[1])) {

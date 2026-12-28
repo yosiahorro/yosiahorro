@@ -70,11 +70,3 @@ test("cada año empieza en el 1", async t => {
   assert.equal((await e("2027-04-01", { rectifica: { id: a.id, motivo: "x" } })).numero, "R2027-001"); assert.equal((await e("2028-01-05")).numero, "2028-001");
   assert.match((await pide(env, "corregir", "POST", F({ id: (await e("2028-01-06")).id, motivo: "x", fecha: "2027-12-31" }))).j.error, /mismo año/);
 });
-test("muestra: el mismo PDF, sin número, sin guardar y con fecha futura", async () => {
-  const { env } = entorno(); await pide(env, "emisor", "PUT", YO);
-  const r = await pide(env, "muestra", "POST", F({ fecha: "2099-01-01" })); assert.equal(r.tipo, "application/pdf"); assert.ok(r.b.startsWith("%PDF-1.4") && r.b.includes("MUESTRA SIN VALIDEZ") && r.b.includes("Sin n\\372mero"));
-  assert.equal((await pide(env, "muestra", "POST", F({ lineas: [] }))).estado, 400);
-  assert.equal((await pide(env, "emitir", "POST", F({ fecha: "2099-01-01", muestra: true }))).estado, 400);
-  const t = (await pide(env, "datos")).j; assert.equal(t.facturas.length, 0); assert.equal(t.ultimos[""], 9);
-  assert.ok(!(await pide(env, `pdf/${(await pide(env, "emitir", "POST", F())).j.id}`)).b.includes("MUESTRA"));
-});

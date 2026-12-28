@@ -63,8 +63,8 @@ export function dibuja(f) {
   hoja();
   caja(0, 0, W, 118, CLARO); caja(0, 0, W, 8, VIVO);
   h.push({ logo: [IZQ, 45, 190] });
-  t(f.muestra ? "Muestra de factura" : f.rectifica ? "Factura rectificativa" : "Factura", DER, 58, { z: f.muestra || f.rectifica ? 20 : 30, w: "negrita", a: "der" });
-  t(f.muestra ? "Sin número" : `N.º ${f.numero}`, DER, 79, { z: 13, w: "negrita", c: TEXTO, a: "der" }); t(fechaLarga(f.fecha), DER, 96, { a: "der", c: SUAVE });
+  t(f.rectifica ? "Factura rectificativa" : "Factura", DER, 58, { z: f.rectifica ? 20 : 30, w: "negrita", a: "der" });
+  t(`N.º ${f.numero}`, DER, 79, { z: 13, w: "negrita", c: TEXTO, a: "der" }); t(fechaLarga(f.fecha), DER, 96, { a: "der", c: SUAVE });
 
   const datos = (titulo, p, x, max) => { t(titulo, x, 152, { z: 9, w: "negrita", c: TEXTO }); let v = textos(p.nombre, x, 169, max, { z: 12, w: "negrita" }) + 1; v = textos(`NIF ${p.nif}`, x, v, max); for (const l of p.direccion.split("\n")) v = textos(l, x, v, max); return p.correo ? textos(p.correo, x, v, max) : v; };
   let yo = datos("De", f.emisor, IZQ, 250); const para = datos("Para", f.cliente, 330, DER - 330);
@@ -101,7 +101,7 @@ export function dibuja(f) {
     ["Factura anterior", "Factura corregida", "Diferencia"].forEach((s, i) => t(s, cols[i], y, { z: 8.5, w: "negrita", c: TEXTO, a: "der" })); y += 7; raya(IZQ, DER, y); y += 14;
     for (const [n, k, s] of [["Base imponible", "base", 1], ["IVA", "cuotaIva", 1], ["Retención IRPF", "cuotaIrpf", -1], ["Total", "total", 1]]) { const w = k === "total" ? "negrita" : "normal"; t(n, IZQ, y, { w }); [r[k], c[k], c[k] - r[k]].forEach((v, i) => t(euros(s * v || 0), cols[i], y, { a: "der", w })); y += 16; }
   }
-  hojas.forEach((x, i) => { h = x; if (f.muestra) { caja(0, 0, W, 24, "#ffe27a"); t("MUESTRA SIN VALIDEZ. NO ES UNA FACTURA.", IZQ, 16, { z: 10, w: "negrita" }); } raya(IZQ, DER, H - 44); t(f.muestra ? "Muestra sin validez" : `Factura ${f.numero}`, IZQ, H - 29, { z: 8, c: SUAVE }); t(`Página ${i + 1} de ${hojas.length}`, DER, H - 29, { z: 8, c: SUAVE, a: "der" }); });
+  hojas.forEach((x, i) => { h = x; raya(IZQ, DER, H - 44); t(`Factura ${f.numero}`, IZQ, H - 29, { z: 8, c: SUAVE }); t(`Página ${i + 1} de ${hojas.length}`, DER, H - 29, { z: 8, c: SUAVE, a: "der" }); });
   return hojas;
 }
 
