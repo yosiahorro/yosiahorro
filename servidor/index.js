@@ -11,6 +11,7 @@ import { esc, fecha, pagina } from "./pagina.js";
 import { buscaTarifa, enHtml, enTexto, titulo } from "./tarifa.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
+const VERSION_TEXTO_CRM = "2026-12-28, con empresa colaboradora"; // El de las ofertas que van al CRM
 const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
 const CAMPOS = { contrato: ["dni-delante", "dni-detras", "factura"], negocio: ["factura"], llamada: [] };
 const NEGOCIOS = ["Bar o restaurante", "Tienda", "Oficina", "Taller", "Industria", "Comunidad", "Sin indicar"];
@@ -109,7 +110,7 @@ function valida(e) {
 async function conTarifa(env, origen, e, d) {
   if (!e.elegida) return;
   const { tarifa, motivo } = buscaTarifa(await (await env.ASSETS.fetch(`${origen}/tarifas.json`)).json(), e.elegida);
-  if (tarifa) { d.tarifa = tarifa; if (e.tipo !== "negocio") d.oferta = titulo(tarifa); if (tarifa.ambito === "negocio") { delete d.avisos; if (e.tipo === "contrato") d.titular = titularValido(e.titular); } if (e.tipo === "contrato" && await vaAlCrm(env, tarifa)) Object.assign(d, paraCrm(e, d.titular)); }
+  if (tarifa) { d.tarifa = tarifa; if (e.tipo !== "negocio") d.oferta = titulo(tarifa); if (tarifa.ambito === "negocio") { delete d.avisos; if (e.tipo === "contrato") d.titular = titularValido(e.titular); } if (e.tipo === "contrato" && await vaAlCrm(env, tarifa)) Object.assign(d, paraCrm(e, d.titular), { texto: VERSION_TEXTO_CRM }); }
   else if (e.tipo !== "negocio") throw new Fallo(409, motivo === "cambio" ? "Los precios de esta oferta acaban de cambiar. Revisa los nuevos y vuelve a enviarlo." : "Esta oferta ya no está disponible. Elige otra de la lista. No se ha enviado nada.", "oferta");
 }
 
