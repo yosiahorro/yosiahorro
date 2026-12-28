@@ -16,6 +16,7 @@ Las páginas `web/legal/aviso-legal.html` y `web/legal/privacidad.html` están p
 
     npm install
     npm run local
+    npm run probar
 
 ## Cambiar los precios
 

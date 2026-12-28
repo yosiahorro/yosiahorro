@@ -39,3 +39,13 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 ## Informe diario
 
 `servidor/informe.js` lo envía a `INFORME_PARA` a las 08:00 de Madrid, una vez al día, con dos tareas programadas: `0 6,7 * * *` y la de cada hora, que reintenta hasta mediodía. Las cifras salen de las mismas cuentas que `/panel/analisis`. Las tareas pendientes están en la tabla `ajustes`, clave `tareas`: `{ "actualizada": "AAAA-MM-DD", "pablo": [{ "t": "texto", "antes": "AAAA-MM-DD" }], "claude": [], "guardado": [] }`, con `antes` opcional. Para recibir uno de muestra, poner la clave `informe:ahora` en `ajustes`: sale en la siguiente tarea de cada hora.
+
+## Envío automático al CRM
+
+`servidor/crm.js`. Apagado mientras `CRM` esté vacío. Con un conector puesto, los contratos de las compañías de `CRM_COMPANIAS` entran solos al terminar la solicitud y el formulario pide además titular, DNI, CUPS y dirección. El conector `simulado` no envía nada y solo sirve para ensayar.
+
+- Antes de publicar esta versión, aplicar en D1 la migración 0006, aunque el CRM siga apagado: borrar solicitudes usa la tabla `envios`.
+- CRM nuevo: añadir su conector en `CONECTORES` (`entorno`, `comprueba`, `crea`), con la clave en un secreto de Cloudflare. `crea` lanza `FalloCrm("rechazo")` si el CRM no acepta los datos y `FalloCrm("espera")` solo si es seguro que no se ha creado nada.
+- Si no se sabe si un contrato ha entrado, no se repite: queda en "Revisar" en el panel y llega un correo.
+- Una solicitud de prueba nunca va a un CRM real, ni una real a uno de pruebas.
+- Probar: `npm run probar`.
