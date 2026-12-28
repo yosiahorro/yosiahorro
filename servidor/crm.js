@@ -1,5 +1,5 @@
 // Envío automático de contratos al CRM. La configuración está en la tabla ajustes, clave "crm", y no en el repositorio:
-//   { "url": "https://…/api", "real": false, "tarifas": { "hogar|luz||naturgy-tranquila": { "retailer", "tariff", "access", "product" } } }
+//   { "url": "https://…/api", "real": false, "tarifas": { "hogar|luz||naturgy-tranquila": { "retailer", "tariff", "access" } } }
 // Cada tarifa de la web va con su equivalente exacto en el catálogo del CRM. Las que no están ahí no se envían.
 import { slug } from "./calculo.js";
 import { hoyES } from "./correo.js";
@@ -11,7 +11,7 @@ const MAX_DOCUMENTOS = 5, MAX_BASE64 = 9.5e6; // el CRM admite 5 adjuntos y 10 M
 
 // rechazo: el CRM no acepta los datos. revisar: lo tiene que mirar Pablo. Cualquier otro error se repite solo:
 // el CRM reconoce cada contrato por su identificador, así que repetirlo nunca crea otro.
-export class FalloCrm extends Error { constructor(tipo, texto) { super(texto); this.tipo = tipo; } }
+export class FalloCrm extends Error { constructor(tipo, texto, errores) { super(texto); this.tipo = tipo; this.errores = errores; } }
 
 const ajuste = async (env, clave) => JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = ?").bind(clave).first())?.valor ?? "null");
 const encendido = env => env.CRM === "simulado" || env.CRM === "api";
@@ -62,7 +62,7 @@ export function contratoDe(s, cfg) {
       ...(empresa ? { signer: { full_name: t.representante, document_number: d.firmanteNif, document_kind: tipoDoc(d.firmanteNif) } } : {}),
     },
     supply: {
-      ...(eq.product ? { product: eq.product } : {}), cups: x.cups, street_name: x.calle, street_number: x.numero, ...(x.piso ? { floor: x.piso } : {}),
+      ...(d.tarifa.energia === "gas" ? { product: "gas" } : {}), cups: x.cups, street_name: x.calle, street_number: x.numero, ...(x.piso ? { floor: x.piso } : {}),
       postal_code: x.cp, city: x.municipio, province_code: x.cp.slice(0, 2), ...(eq.access || d.tarifa.peaje ? { access_tariff: eq.access || d.tarifa.peaje } : {}),
     },
     contract: { retailer: eq.retailer, tariff: eq.tariff, iban: d.iban, iban_holder_name: nombre, notes: `Precios que vio el cliente en la web:\n${enTexto({ ...d.tarifa, anual: undefined })}`.slice(0, 4000) },
@@ -83,7 +83,7 @@ const CAMPO = { "customer.nif": "DNI, NIE o CIF", "supply.cups": "CUPS", "contra
 function motivoDe(errores) {
   const l = (Array.isArray(errores) ? errores : []).map(e => {
     const c = String(e?.field ?? "").replace(/[^\w.[\]]/g, "").slice(0, 50), n = CAMPO[c] || c || "sin detalle";
-    return e?.code === "conflict" ? `${n}: ya consta en el CRM, habla con tramitación` : `${n}: no válido`;
+    return e?.code === "conflict" ? `${c ? n : "El titular o el suministro"}: ya consta en el CRM, habla con tramitación` : `${n}: no válido`;
   });
   return l.length ? `${[...new Set(l)].join(". ")}.` : "El CRM no ha dicho por qué.";
 }
@@ -93,8 +93,18 @@ async function crea(env, cfg, contrato, ensayo) {
   if (env.CRM === "simulado") return;
   const { estado, json } = await llama(env, cfg, `/v1/ingest/contracts${ensayo ? "?dry_run=true" : ""}`, contrato);
   if (estado === 200 && ["ok", "duplicate"].includes(json?.status)) return;
-  if (json?.status === "rejected" || estado === 422) throw new FalloCrm("rechazo", motivoDe(json?.errors));
+  if (json?.status === "rejected" || estado === 422) throw new FalloCrm("rechazo", motivoDe(json?.errors), json?.errors);
   throw new FalloCrm("revisar", `El CRM ha contestado algo inesperado (${estado}).`);
+}
+
+// Un documento ilegible o con contraseña hace que el CRM rechace el contrato entero. Si es lo único que falla, se envía sin él
+async function creaSinMalos(env, cfg, contrato, ensayo) {
+  try { await crea(env, cfg, contrato, ensayo); return 0; } catch (e) {
+    const malos = new Set((Array.isArray(e.errores) ? e.errores : []).map(x => /^documents\.(\d+)/.exec(x?.field)?.[1]));
+    if (e.tipo !== "rechazo" || !malos.size || malos.has(undefined)) throw e;
+    await crea(env, cfg, { ...contrato, documents: contrato.documents.filter((_, i) => !malos.has(String(i))) }, ensayo);
+    return malos.size;
+  }
 }
 
 export const encola = (env, id) => env.DB.prepare("INSERT INTO envios (solicitud, tocado) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(id, Date.now()).run();
@@ -117,8 +127,8 @@ export async function envia(env, id) {
     const contrato = contratoDe(s, cfg), { results } = await env.DB.prepare("SELECT * FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(id).all();
     const { van, fuera } = await documentos(env, results);
     contrato.documents = van;
-    await crea(env, cfg, contrato, ensayo);
-    return await queda("enviado", [ensayo && "Ensayo: el CRM lo da por bueno y no ha guardado nada.", fuera && `No han cabido ${fuera} documentos: mándalos tú.`].filter(Boolean).join(" "));
+    const malos = await creaSinMalos(env, cfg, contrato, ensayo), cuantos = n => n === 1 ? "1 documento" : `${n} documentos`;
+    return await queda("enviado", [ensayo && "Ensayo: el CRM lo da por bueno y no ha guardado nada.", malos && `El CRM no puede leer ${cuantos(malos)}: pídeselo al cliente y mándalo tú.`, fuera && `No ha cabido todo. Falta por mandar: ${cuantos(fuera)}.`].filter(Boolean).join(" "));
   } catch (e) {
     if (e instanceof FalloCrm) return queda(e.tipo === "rechazo" ? "rechazado" : "revisar", e.message);
     console.error("crm: se repetirá", id, e.name); // sin el mensaje: podría llevar datos de la persona

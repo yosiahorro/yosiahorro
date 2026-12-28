@@ -64,14 +64,18 @@ test("sociedad: con firmante. Autónomo: sin él", async () => {
 });
 test("documentos que no caben: se envía el resto y se dice", async () => {
   const env = await monta({ archivos: [["factura", 7e6], ["factura", 4], ["factura", 4], ["factura", 4], ["dni-delante", 4], ["dni-detras", 4]] });
-  assert.equal(await envia(env, "s1"), "enviado"); assert.equal(pedidos[0].cuerpo.documents.length, 5); assert.match((await envioDe(env, "s1")).motivo, /No han cabido 1/);
+  assert.equal(await envia(env, "s1"), "enviado"); assert.equal(pedidos[0].cuerpo.documents.length, 5); assert.match((await envioDe(env, "s1")).motivo, /Falta por mandar: 1 documento\./);
 });
 test("rechazo: dice el campo sin copiar el mensaje, y el botón lo repite", async () => {
-  const env = await monta(); responde = da(422, { status: "rejected", errors: [{ field: "supply.cups", code: "conflict", message: "Ana Ejemplo ya consta" }, { field: "contract.iban", code: "invalid_value", message: "x" }] });
+  const env = await monta(); responde = da(422, { status: "rejected", errors: [{ field: null, code: "conflict", message: "Ana Ejemplo ya consta" }, { field: "contract.iban", code: "invalid_value", message: "x" }] });
   assert.equal(await envia(env, "s1"), "rechazado");
-  const e = await envioDe(env, "s1"); assert.match(e.motivo, /CUPS: ya consta.*IBAN: no válido/); assert.ok(!e.motivo.includes("Ana")); assert.match(panelEnvio(e), /Enviar otra vez/);
+  const e = await envioDe(env, "s1"); assert.match(e.motivo, /El titular o el suministro: ya consta.*IBAN: no válido/); assert.ok(!e.motivo.includes("Ana")); assert.match(panelEnvio(e), /Enviar otra vez/);
   await reintenta(env, nunca, LUEGO()); assert.equal(pedidos.length, 1);
   responde = BIEN; await accionEnvio(env, "s1", "crm-repetir"); assert.equal((await envioDe(env, "s1")).estado, "enviado");
+});
+test("documento ilegible: el contrato entra sin él y se dice", async () => {
+  const env = await monta(); responde = () => pedidos.length === 1 ? da(422, { status: "rejected", errors: [{ field: "documents.2", code: "invalid_file" }] })() : BIEN();
+  assert.equal(await envia(env, "s1"), "enviado"); assert.deepEqual(pedidos[1].cuerpo.documents.map(d => d.doc_type), ["dni", "dni"]); assert.match((await envioDe(env, "s1")).motivo, /no puede leer 1 documento/);
 });
 test("CRM caído o sin respuesta: repite cada hora y, al sexto intento, avisa", async () => {
   const env = await monta(), avisos = []; responde = da(503, {}); assert.equal(await envia(env, "s1"), "pendiente");
