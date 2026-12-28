@@ -3,7 +3,7 @@
 import { ANCHOS, LOGO } from "./factura-piezas.js";
 
 export const IVA = 21, IRPF = [15, 7, 0];
-const TINTA = "#052a1b", SUAVE = "#4a6458", RAYA = "#cfe0d7", CLARO = "#e3fbee", TEXTO = "#087a45";
+const VIVO = "#1fe082", HONDO = "#06402a", TINTA = "#052a1b", SUAVE = "#4a6458", RAYA = "#cfe0d7", CLARO = "#e3fbee", TEXTO = "#087a45";
 
 // "1.261,60", "-234,33 €", "64" o "64.5" en céntimos. null si no es un importe
 export function centimos(v) {
@@ -23,7 +23,13 @@ export function cuentas(lineas, irpf) {
 }
 export const numeroDe = (serie, n) => `${serie ? `${serie}-` : ""}${String(n).padStart(3, "0")}`;
 export const fechaLarga = f => { const [a, m, d] = f.split("-").map(Number); return `${d} de ${["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][m - 1]} de ${a}`; };
-const ibanClaro = v => v.replace(/(.{4})(?=.)/g, "$1 ");
+export const ibanClaro = v => v.replace(/(.{4})(?=.)/g, "$1 ");
+
+// La misma comprobación que servidor/crm.js, para avisar al escribir
+export function cupsBien(v) {
+  const m = /^ES(\d{16})([A-Z]{2})(\d[FPRCXYZ])?$/.exec(v), L = "TRWAGMYFPDXBNJZSQVHLCKE"; if (!m) return false;
+  const n = Number(BigInt(m[1]) % 529n); return m[2] === L[Math.floor(n / 23)] + L[n % 23];
+}
 
 // ---------- Texto ----------
 const CP = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
@@ -50,15 +56,19 @@ export function dibuja(f) {
   const caja = (x, yy, an, al, c) => h.push({ caja: [x, yy, an, al], c }), raya = (x1, x2, yy, c = RAYA) => caja(x1, yy, x2 - x1, .8, c);
   const textos = (s, x, yy, max, o = {}) => { const { z = 9.5, w = "normal" } = o; for (const l of parrafo(s, z, w, max)) { t(l, x, yy, o); yy += z * 1.42; } return yy; };
   const hoja = () => { h = []; hojas.push(h); };
-  const cabeza = () => { caja(IZQ, y, DER - IZQ, 22, TINTA); const o = { z: 9, w: "negrita", c: "#ffffff" }; t("Descripción", IZQ + 10, y + 14.5, o); t("CUPS", 340, y + 14.5, o); t("Importe", DER - 10, y + 14.5, { ...o, a: "der" }); y += 22; };
+  const cabeza = () => { caja(IZQ, y, DER - IZQ, 26, HONDO); const o = { z: 9, w: "negrita", c: "#ffffff" }; t("Descripción", IZQ + 10, y + 17, o); t("CUPS", 340, y + 17, o); t("Importe", DER - 10, y + 17, { ...o, a: "der" }); y += 26; };
 
   hoja();
-  h.push({ logo: [IZQ, 42, 176] });
-  t(f.rectifica ? "Factura rectificativa" : "Factura", DER, 62, { z: f.rectifica ? 20 : 28, w: "negrita", a: "der" });
-  t(`N.º ${f.numero}`, DER, 82, { z: 12, w: "negrita", c: TEXTO, a: "der" }); t(fechaLarga(f.fecha), DER, 98, { a: "der", c: SUAVE });
+  caja(0, 0, W, 118, CLARO); caja(0, 0, W, 8, VIVO);
+  h.push({ logo: [IZQ, 45, 190] });
+  t(f.rectifica ? "Factura rectificativa" : "Factura", DER, 58, { z: f.rectifica ? 20 : 30, w: "negrita", a: "der" });
+  t(`N.º ${f.numero}`, DER, 79, { z: 13, w: "negrita", c: TEXTO, a: "der" }); t(fechaLarga(f.fecha), DER, 96, { a: "der", c: SUAVE });
 
-  const datos = (titulo, p, x, max) => { t(titulo, x, 134, { z: 8.5, w: "negrita", c: TEXTO }); let v = textos(p.nombre, x, 150, max, { z: 11, w: "negrita" }); v = textos(`NIF ${p.nif}`, x, v, max); for (const l of p.direccion.split("\n")) v = textos(l, x, v, max); return p.correo ? textos(p.correo, x, v, max) : v; };
-  y = Math.max(datos("De", f.emisor, IZQ, 230), datos("Para", f.cliente, 318, DER - 318)) + 14;
+  const datos = (titulo, p, x, max) => { t(titulo, x, 152, { z: 9, w: "negrita", c: TEXTO }); let v = textos(p.nombre, x, 169, max, { z: 12, w: "negrita" }) + 1; v = textos(`NIF ${p.nif}`, x, v, max); for (const l of p.direccion.split("\n")) v = textos(l, x, v, max); return p.correo ? textos(p.correo, x, v, max) : v; };
+  let yo = datos("De", f.emisor, IZQ, 250); const para = datos("Para", f.cliente, 330, DER - 330);
+  // La cuenta, junto a los datos de quien cobra
+  yo += 2; caja(IZQ, yo, 250, 42, CLARO); t("Pago por transferencia a esta cuenta", IZQ + 12, yo + 16, { z: 8.5, c: SUAVE }); t(ibanClaro(f.emisor.iban), IZQ + 12, yo + 32, { z: 11.5, w: "negrita" });
+  y = Math.max(yo + 42, para) + 20;
 
   if (f.rectifica) {
     const r = f.rectifica, ls = parrafo(`Rectifica y sustituye a la factura N.º ${r.numero}, del ${fechaLarga(r.fecha)}. Motivo: ${r.motivo}`, 9.5, "normal", DER - IZQ - 28);
@@ -68,19 +78,19 @@ export function dibuja(f) {
 
   cabeza();
   for (const l of f.lineas) {
-    const ls = parrafo(l.texto, 9.5, "normal", l.cups ? 272 : 390), alto = ls.length * 13 + 11;
+    const ls = parrafo(l.texto, 9.5, "normal", l.cups ? 272 : 390), alto = ls.length * 13 + 15;
     if (y + alto > H - 70) { hoja(); y = 48; cabeza(); }
-    ls.forEach((s, i) => t(s, IZQ + 10, y + 15 + i * 13)); if (l.cups) t(l.cups, 340, y + 15, { z: 9 });
-    t(euros(l.importe), DER - 10, y + 15, { a: "der" }); y += alto; raya(IZQ, DER, y - .8);
+    ls.forEach((s, i) => t(s, IZQ + 10, y + 17 + i * 13)); if (l.cups) t(l.cups, 340, y + 17, { z: 9 });
+    t(euros(l.importe), DER - 10, y + 17, { a: "der" }); y += alto; raya(IZQ, DER, y - .8);
   }
 
   const c = { base: f.base, cuotaIva: f.cuotaIva, cuotaIrpf: f.cuotaIrpf, total: f.total };
-  if (y + (f.rectifica ? 290 : 150) > H - 60) { hoja(); y = 48; }
+  if (y + (f.rectifica ? 250 : 130) > H - 60) { hoja(); y = 48; }
   y += 24; const arriba = y, X = 340;
   const fila = (a, b) => { t(a, X, y, { c: SUAVE }); t(b, DER - 10, y, { a: "der" }); y += 17; };
   fila("Base imponible", euros(c.base)); fila(`IVA ${IVA} %`, euros(c.cuotaIva)); if (f.irpf) fila(`Retención IRPF ${f.irpf} %`, euros(-c.cuotaIrpf));
-  caja(X - 12, y - 6, DER - X + 12, 34, CLARO); t("Total", X, y + 15.5, { z: 12, w: "negrita" }); t(euros(c.total), DER - 10, y + 16, { z: 15, w: "negrita", a: "der" }); y += 28;
-  t("Forma de pago", IZQ, arriba, { z: 8.5, w: "negrita", c: TEXTO }); t("Transferencia bancaria", IZQ, arriba + 16); t(ibanClaro(f.emisor.iban), IZQ, arriba + 31, { z: 10.5, w: "negrita" }); textos(`Titular: ${f.emisor.nombre}`, IZQ, arriba + 46, 260, { c: SUAVE });
+  caja(X - 12, y - 4, DER - X + 12, 42, HONDO); t("Total", X, y + 22, { z: 13, w: "negrita", c: "#ffffff" }); t(euros(c.total), DER - 10, y + 23.5, { z: 19, w: "negrita", c: VIVO, a: "der" }); y += 38;
+  t("Gracias por su confianza.", IZQ, arriba, { z: 11, w: "negrita", c: TEXTO });
 
   // El reglamento obliga a decir cuánto cambia cuando la rectificativa enseña los importes ya corregidos
   if (f.rectifica) {
