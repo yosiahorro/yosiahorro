@@ -4,6 +4,7 @@ Comparador de luz y gas para hogares, con un apartado para negocios.
 
 - `web/`: la página. `tarifas.json` lleva las ofertas del mes, con precios sin impuestos.
 - `servidor/`: recibe las solicitudes (Cloudflare Workers, D1 y R2) y sirve el panel privado en `/panel`.
+- `servidor/facturas.js`: facturas del titular, solo en el panel. Sus datos están en la base de datos, no aquí.
 - `herramientas/`: `plantilla.py` crea la hoja de precios y `actualizar.py` la convierte en `web/tarifas.json`.
 
 ## Estado

@@ -5,6 +5,7 @@ import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { anotaSolicitud, botones, caducaAnalisis, marcaNavegador, mide, panelAnalisis, resultadoDe, suelta, textoResultado, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
+import { facturas } from "./facturas.js";
 import { informe } from "./informe.js";
 import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
 import { esc, fecha, pagina } from "./pagina.js";
@@ -242,6 +243,7 @@ export async function panel(req, env, url) {
   if (p[0] === "clientes") return panelClientes(req, env, url, p.slice(1));
   if (p[0] === "analisis") return panelAnalisis(req, env, url, p.slice(1));
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1));
+  if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return facturas(req, env, url, p);
   if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p);
   if (!p.length) {
     const { results } = await env.DB.prepare("SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.datos, r.resultado, c.estado crm, c.situacion FROM solicitudes s LEFT JOIN resultados r ON r.ref = s.id LEFT JOIN envios c ON c.solicitud = s.id WHERE s.estado <> 'incompleta' ORDER BY s.estado = 'hecha', s.creada DESC LIMIT 300").all();
