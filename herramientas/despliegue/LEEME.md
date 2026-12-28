@@ -86,3 +86,10 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - Duplicar pone un código en `campos.suministro`: así el segundo suministro cuenta como otro cliente en el análisis y no como una corrección del primero.
 - La firma de cada uno está en `ajustes`, clave `firma:<miembro>` (`firma:` la de quien lleva la web).
 - Si dos personas tocan lo mismo a la vez: marcar dice siempre el estado final, y pasar una solicitud o guardar una ficha de cliente se para con un aviso si otra persona la ha cambiado antes.
+
+## Clientes, firmas y listas del panel
+
+- **Clientes** (`listaClientes` en `servidor/clientes.js`) solo enseña a quien tiene un resultado `firma` (enviado a firma) o `contratado`, venga de la tabla `clientes`, de una solicitud o de un estudio. Cada persona sale una vez: la ficha manda sobre su solicitud y la solicitud sobre el estudio hecho desde ella (`campos.solicitud`). No se borra a nadie ni se guarda nada más tiempo: cuando se borran los datos de un estudio (7 días) o de una solicitud (`DIAS`), deja de salir.
+- **Avisos > Apuntados** (`/panel/avisos/personas`) son todos los que marcaron la casilla, también quien solo preguntó. A todos se les sigue buscando ahorro.
+- `firma` es un valor más de `resultados.resultado`, sin migración. No cuenta como contrato. Al marcar un estudio se marca también su solicitud. Una versión anterior del servidor lo enseñaría sin nombre: antes de volver atrás, pasar los `firma` a `pendiente`.
+- Las piezas comunes de las páginas (tira de cifras, etiquetas, filas) están en `servidor/pagina.js`. Pruebas: `servidor/clientes.test.js`.

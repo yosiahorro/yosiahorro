@@ -81,16 +81,33 @@ function misDatos() {
 const dia = t => new Date(t).toLocaleDateString("es-ES"), enviada = f => f.envios.findLast(s => s.estado === "enviada");
 function listas() {
   misDatos(); cierraEnvio();
-  $("lc").replaceChildren(...T.clientes.map(c => el("li", {}, el("span", {}, el("b", { textContent: c.nombre }), el("small", { textContent: `${c.nif}, ${c.direccion.replace(/\n/g, ", ")}` }), ...c.correo ? [el("small", { textContent: c.correo })] : []), boton("Cambiar", () => fichaCliente(c)),
-    boton("Borrar", ev => dosVeces(ev.target, () => hace(async () => { const v = $("cli").value; await pide(`clientes/${c.id}`, "DELETE"); await carga(); clientes(v); dibujaHoja(); }, $("mc"))), "peq rojo"))));
-  const de = Object.fromEntries(T.facturas.filter(f => f.rectifica).map(f => [f.rectifica, f.numero]));
-  $("nf").hidden = !!T.facturas.length; $("sb").hidden = !T.borradores.length;
-  $("lf").replaceChildren(...T.facturas.map(f => el("li", { id: `f-${f.id}` }, el("span", {}, el("b", { textContent: `${f.numero} · ${euros(f.datos.total)}` }), el("small", { textContent: `${f.datos.cliente.nombre}, ${fechaLarga(f.fecha)}` }), ...f.datos.rectifica ? [el("small", { textContent: `Rectifica la ${f.datos.rectifica.numero}` })] : [], ...de[f.id] ? [el("small", { textContent: `Rectificada por la ${de[f.id]}` })] : [], ...f.envios.map(s => el("small", { className: s.estado === "enviada" ? "env" : "duda", textContent: s.estado === "enviada" ? `Enviada el ${dia(s.cuando)} a ${s.para}` : s.estado === "enviando" ? `Enviándose a ${s.para}` : `El ${dia(s.cuando)} no quedó claro si salió hacia ${s.para}. Mira si tienes la copia.` })), ...f.versiones.map(v => el("small", {}, `Cambiada el ${new Date(v.hasta).toLocaleDateString("es-ES")}: ${v.motivo}. `, el("a", { className: "vieja", href: `/panel/facturas/pdf/${f.id}/${v.version}`, textContent: "Ver cómo era" })))),
-    ...de[f.id] ? [] : [boton(enviada(f) ? "Enviar otra vez" : "Enviar", () => abreEnvio(f), enviada(f) ? "peq" : "peq v")], el("a", { className: "dl", href: `/panel/facturas/pdf/${f.id}`, textContent: "PDF" }), boton("Copiar", () => { const { cliente, concepto, irpf, lineas } = enTexto(f.datos); abre({ cliente, concepto, irpf, lineas }); }),
-    boton("Editar", () => editaFactura(f)))));
+  pintaClientes(); pintaFacturas();
+  $("sb").hidden = !T.borradores.length;
   $("lb").replaceChildren(...T.borradores.map(b => { const d = b.datos; return el("li", {}, el("span", {}, el("b", { textContent: d.cliente?.nombre || "Sin cliente" }), el("small", { textContent: `${euros(cuentas((d.lineas || []).map(l => ({ importe: centimos(l.importe) ?? 0 })), d.irpf || 0).total)}, guardado el ${new Date(b.guardado).toLocaleDateString("es-ES")}` })),
     boton("Abrir", () => abre({ ...d, fecha: "" }, b.id)), boton("Borrar", ev => dosVeces(ev.target, () => hace(async () => { await pide(`borradores/${b.id}`, "DELETE"); await carga(); })), "peq rojo")); }));
 }
+// Con muchas, se buscan y se enseñan por tandas
+const llano = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), todas = (texto, q) => { const t = llano(texto); return llano(q).split(/\s+/).every(p => t.includes(p)); };
+const TANDA = 20, POCOS = 6; let topeF = TANDA, topeC = POCOS;
+function pintaClientes() {
+  const hay = T.clientes.filter(c => todas(`${c.nombre} ${c.nif} ${c.correo || ""}`, $("qc").value)); $("bc").hidden = T.clientes.length <= POCOS; $("masc").hidden = hay.length <= topeC;
+  $("lc").replaceChildren(...hay.slice(0, topeC).map(c => el("li", {}, el("span", {}, el("b", { textContent: c.nombre }), el("small", { textContent: `${c.nif}, ${c.direccion.replace(/\n/g, ", ")}` }), ...c.correo ? [el("small", { textContent: c.correo })] : []), boton("Cambiar", () => fichaCliente(c)),
+    boton("Borrar", ev => dosVeces(ev.target, () => hace(async () => { const v = $("cli").value; await pide(`clientes/${c.id}`, "DELETE"); await carga(); clientes(v); dibujaHoja(); }, $("mc"))), "peq rojo"))));
+}
+function pintaFacturas() {
+  const de = Object.fromEntries(T.facturas.filter(f => f.rectifica).map(f => [f.rectifica, f.numero]));
+  const anos = [...new Set(T.facturas.map(f => f.fecha.slice(0, 4)))], ano = anos.includes($("af").value) ? $("af").value : ""; $("af").replaceChildren(el("option", { value: "", textContent: "Todos" }), ...anos.map(a => el("option", { value: a, textContent: a }))); $("af").value = ano;
+  const e = $("ef").value, hay = T.facturas.filter(f => (!ano || f.fecha.startsWith(ano)) && (!e || !!enviada(f) === (e === "env")) && todas([f.numero, f.datos.cliente.nombre, f.datos.cliente.nif, euros(f.datos.total), fechaLarga(f.fecha), ...f.datos.lineas.flatMap(l => [l.texto, l.cups])].join(" "), $("qf").value));
+  // Lo rectificado no suma: vale la última
+  const suma = hay.filter(f => !de[f.id]).reduce((t, f) => t + f.datos.total, 0);
+  if ($("lf").contains($("fenvio"))) cierraEnvio();
+  $("bf").hidden = T.facturas.length <= POCOS; $("nf").hidden = !!hay.length; $("nf").textContent = T.facturas.length ? "Ninguna coincide." : "Todavía no hay ninguna."; $("masf").hidden = hay.length <= topeF; $("rf").textContent = hay.length ? `${hay.length} ${hay.length === 1 ? "factura" : "facturas"}, ${euros(suma)} en total` : "";
+  $("lf").replaceChildren(...hay.slice(0, topeF).map(f => el("li", { id: `f-${f.id}` }, el("span", {}, el("b", { textContent: `${f.numero} · ${euros(f.datos.total)}` }), el("small", { textContent: `${f.datos.cliente.nombre}, ${fechaLarga(f.fecha)}` }), ...f.datos.rectifica ? [el("small", { textContent: `Rectifica la ${f.datos.rectifica.numero}` })] : [], ...de[f.id] ? [el("small", { textContent: `Rectificada por la ${de[f.id]}` })] : [], ...f.envios.map(s => el("small", { className: s.estado === "enviada" ? "env" : "duda", textContent: s.estado === "enviada" ? `Enviada el ${dia(s.cuando)} a ${s.para}` : s.estado === "enviando" ? `Enviándose a ${s.para}` : `El ${dia(s.cuando)} no quedó claro si salió hacia ${s.para}. Mira si tienes la copia.` })), ...f.versiones.map(v => el("small", {}, `Cambiada el ${new Date(v.hasta).toLocaleDateString("es-ES")}: ${v.motivo}. `, el("a", { className: "vieja", href: `/panel/facturas/pdf/${f.id}/${v.version}`, textContent: "Ver cómo era" })))),
+    ...de[f.id] ? [] : [boton(enviada(f) ? "Enviar otra vez" : "Enviar", () => abreEnvio(f), enviada(f) ? "peq" : "peq v")], el("a", { className: "dl", href: `/panel/facturas/pdf/${f.id}`, textContent: "PDF" }), boton("Copiar", () => { const { cliente, concepto, irpf, lineas } = enTexto(f.datos); abre({ cliente, concepto, irpf, lineas }); }),
+    boton("Editar", () => editaFactura(f)))));
+}
+for (const i of ["qf", "af", "ef"]) $(i).addEventListener("input", () => { topeF = TANDA; pintaFacturas(); });
+$("qc").addEventListener("input", () => { topeC = POCOS; pintaClientes(); }); $("masf").onclick = () => { topeF += TANDA; pintaFacturas(); }; $("masc").onclick = () => { topeC += TANDA; pintaClientes(); };
 function dosVeces(b, f) { if (b.dataset.si) return f(); const t = b.textContent; b.dataset.si = "1"; b.textContent = "¿Seguro?"; setTimeout(() => { delete b.dataset.si; b.textContent = t; }, 4000); }
 
 // ---------- Enviar por correo ----------

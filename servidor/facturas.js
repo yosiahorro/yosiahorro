@@ -46,9 +46,10 @@ async function todo(env) {
     env.DB.prepare("SELECT id, guardado, datos FROM facturas_borradores ORDER BY guardado DESC"),
     env.DB.prepare("SELECT factura, version, hasta, motivo FROM facturas_versiones ORDER BY version"),
     env.DB.prepare("SELECT factura, cuando, estado, para FROM facturas_envios ORDER BY cuando")]);
+  const por = l => { const m = new Map(); for (const x of l) m.has(x.factura) ? m.get(x.factura).push(x) : m.set(x.factura, [x]); return id => m.get(id) || []; }, ver = por(v.results), envs = por(s.results);
   const aj = Object.fromEntries(a.results.map(x => [x.clave, JSON.parse(x.valor)])), emisor = aj["factura:emisor"] || null;
   return { hoy: hoy(), emisor, clientes: Object.entries(aj).filter(([k]) => k.startsWith("factura:cliente:")).map(([k, v]) => ({ ...v, id: k.slice(16) })).sort((x, y) => x.nombre.localeCompare(y.nombre, "es")),
-    facturas: f.results.map(x => ({ ...publica(x), versiones: v.results.filter(y => y.factura === x.id).map(({ version, hasta, motivo }) => ({ version, hasta, motivo })), envios: s.results.filter(y => y.factura === x.id).map(({ cuando, estado, para }) => ({ cuando, para, estado: colgado(estado, cuando) ? "dudosa" : estado })) })), borradores: b.results.map(x => ({ id: x.id, guardado: x.guardado, datos: JSON.parse(x.datos) })),
+    facturas: f.results.map(x => ({ ...publica(x), versiones: ver(x.id).map(({ version, hasta, motivo }) => ({ version, hasta, motivo })), envios: envs(x.id).map(({ cuando, estado, para }) => ({ cuando, para, estado: colgado(estado, cuando) ? "dudosa" : estado })) })), borradores: b.results.map(x => ({ id: x.id, guardado: x.guardado, datos: JSON.parse(x.datos) })),
     ultimos: f.results.reduce((o, x) => ({ ...o, [x.serie]: Math.max(o[x.serie] || 0, x.numero) }), { "": (emisor?.inicial || 1) - 1 }) };
 }
 

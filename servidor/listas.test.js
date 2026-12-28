@@ -19,7 +19,7 @@ const manda = (r, x = "1") => ({ method: "POST", datos: typeof r === "string" ? 
 test("busca sin acentos ni mayúsculas, por palabras, y el servidor y la base quitan las mismas letras", async () => {
   const { sol, cli, pide, db } = await monta(); sol(10, null, { nombre: "MARTÍA Núñez", titular: { nombre: "Bar Ñandú" } }); sol(11, null, { nombre: "Pepe 100%_" }); cli(12, null, "Íñigo Pérez");
   for (const [q, a, b] of [["nunez martia", 1, 0], ["ÑANDU", 1, 0], ["nunez pepe", 0, 0], ["100%_", 0, 1], ["%", 0, 1], ["' OR 1=1", 0, 0], ["", 1, 1], ["x".repeat(500), 0, 0]]) { const { t, estado } = await pide(JEFE, `/panel/solicitudes?q=${encodeURIComponent(q)}`); assert.equal(estado, 200); assert.equal(t.includes(U(10)), !!a, q); assert.equal(t.includes(U(11)), !!b, q); }
-  assert.ok((await pide(JEFE, "/panel/clientes?q=inigo+perez")).t.includes(U(12)));
+  assert.ok((await pide(JEFE, "/panel/avisos/personas?q=inigo+perez")).t.includes(U(12)));
   assert.ok((await pide(JEFE, '/panel/solicitudes?q="><script>')).t.includes("&#34;&#62;&#60;script"));
   const letras = "áàäâéèëêíìïîóòöôúùüûñçÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑÇ"; sol(13, null, { nombre: letras }); assert.ok(db.prepare("SELECT busca FROM solicitudes WHERE id = ?").get(U(13)).busca.startsWith(llano(letras)));
 });
@@ -35,7 +35,7 @@ test("ningún filtro enseña lo de otros", async () => {
   const { sol, cli, est, lista, va, pide } = await monta(); [null, U(1), U(2), U(3)].forEach((c, i) => { sol(20 + i, c, { nombre: `Persona${i}` }); cli(30 + i, c, `Cliente${i}`); }); await est(40, JEFE); await est(41, CANAL); await est(42, SUB); await est(43, OTRO);
   const ve = { [JEFE]: { "": [0, 1, 2, 3], yo: [0], [U(1)]: [1, 2], [U(2)]: [2] }, [CANAL]: { "": [1, 2], yo: [1], [U(2)]: [2], [U(3)]: [1, 2], [U(1)]: [1, 2] }, [SUB]: { "": [2], yo: [2], [U(1)]: [2], [U(3)]: [2] } };
   for (const [c, x] of Object.entries(ve)) for (const [de, l] of Object.entries(x)) {
-    const s = (await pide(c, `/panel/solicitudes?de=${de}`)).t, k = (await pide(c, `/panel/clientes?de=${de}`)).t, e = (await lista(c, `?de=${de}`)).lista.map(h => +h.nombre.slice(-1)).sort();
+    const s = (await pide(c, `/panel/solicitudes?de=${de}`)).t, k = (await pide(c, `/panel/avisos/personas?de=${de}`)).t, e = (await lista(c, `?de=${de}`)).lista.map(h => +h.nombre.slice(-1)).sort();
     for (const i of [0, 1, 2, 3]) { assert.equal(s.includes(`Persona${i}`), l.includes(i)); assert.equal(k.includes(`Cliente${i}`), l.includes(i)); } assert.deepEqual(e, l);
   }
   for (const [c, n, nombres] of [[JEFE, 4, ["Tú", "Canal Dos", "Canal Uno", "Sub Uno"]], [CANAL, 2, ["Tú", "Sub Uno"]], [SUB, 1, []]]) { const v = await va(c); assert.equal(v.total.estudios, n); assert.deepEqual(v.filas.map(f => f.nombre), nombres); }

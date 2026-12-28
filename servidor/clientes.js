@@ -2,10 +2,11 @@
 // El servidor prepara los correos cuando cambian los precios. Salen cuando la persona da su visto bueno en el panel.
 import { cabe, anual, anualFactura, consumoValido, slug } from "./calculo.js";
 import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, recogeBajas, sumaMeses } from "./correo.js";
-import { marcaSolicitud } from "./analisis.js";
+import { botones, etResultado, marcaSolicitud } from "./analisis.js";
+import { DIAS_COMPARATIVA } from "./estudio.js";
 import { cajaPase, deQuien, filtroDe, opcionesDe, suyo } from "./equipo.js";
-import { cabecera, contiene, hoja, palabras, pie, uno } from "./lista.js";
-import { esc, fecha, pagina } from "./pagina.js";
+import { cabecera, contiene, filtros, hoja, palabras, pie, uno, vuelta } from "./lista.js";
+import { cifras, esc, et, fecha, fila as filaDe, llama, pagina, vacio } from "./pagina.js";
 
 const DIA = 864e5;
 export const REGLAS = { ahorroMinimo: 30, diasEntreAvisos: 30, diasAntesDePermanencia: 30 };
@@ -149,29 +150,74 @@ const CAMPOS = { luz: [["p1", "Potencia P1 (kW)"], ["p2", "Potencia P2 (kW)"], [
 const version = c => { let h = 5381; for (const x of JSON.stringify([c.estado, c.consumo, c.tarifa, c.contratada, c.permanencia])) h = (h * 33 ^ x.codePointAt(0)) >>> 0; return h.toString(36); };
 const quienEs = c => c.nombre || c.correo || c.telefono;
 
+// Clientes son solo los que tienen un contrato enviado a firma o ya contratado, vengan de donde vengan: apuntados a los avisos, solicitudes o estudios.
+// Quien solo pidió información está en Solicitudes y, si marcó la casilla, en Avisos > Apuntados. Cada persona sale una vez:
+// la ficha de avisos manda sobre su solicitud, y la solicitud sobre el estudio que se hizo desde ella
+const LISTA = `WITH firmes AS (SELECT * FROM resultados WHERE resultado IN ('firma', 'contratado') AND ref IS NOT NULL),
+  fichas AS (SELECT *, json_extract(consentimiento, '$.solicitud') sol FROM clientes),
+  l AS (
+    SELECT 'cliente' de, c.id, NULL rid, c.canal, CASE f.resultado WHEN 'firma' THEN 'firma' ELSE 'contratado' END estado, CASE f.resultado WHEN 'firma' THEN f.cerrado ELSE coalesce(c.contratada, f.cerrado) END dia, c.nombre, c.telefono, c.correo, c.energia, coalesce(f.ambito, 'hogar') ambito, c.tarifa, '' oferta, c.modo, c.busca, c.contratada, c.permanencia FROM fichas c LEFT JOIN firmes f ON f.ref = c.sol WHERE c.contratada IS NOT NULL OR c.estado = 'contratado' OR f.ref IS NOT NULL
+    UNION ALL SELECT 'solicitud', s.id, f.id, s.canal, f.resultado, f.cerrado, coalesce(json_extract(s.datos, '$.nombre'), json_extract(s.datos, '$.titular.nombre'), ''), json_extract(s.datos, '$.telefono'), coalesce(json_extract(s.datos, '$.correo'), ''), f.energia, f.ambito, NULL, f.oferta, s.modo, s.busca, NULL, NULL FROM firmes f JOIN solicitudes s ON s.id = f.ref WHERE f.clase <> 'estudio' AND s.id NOT IN (SELECT sol FROM fichas WHERE sol IS NOT NULL)
+    UNION ALL SELECT 'estudio', c.id, f.id, c.canal, f.resultado, f.cerrado, json_extract(c.datos, '$.nombre'), '', '', f.energia, f.ambito, NULL, f.oferta, 'real', c.busca, NULL, NULL FROM firmes f JOIN comparativas c ON c.id = f.ref WHERE f.clase = 'estudio' AND c.creada >= ?
+      AND NOT EXISTS (SELECT 1 FROM firmes g JOIN solicitudes s ON s.id = g.ref WHERE g.ref = json_extract(c.datos, '$.campos.solicitud') AND (s.canal IS c.canal OR c.canal IS NULL)))`;
+const deGas = "CASE energia WHEN 'gas' THEN 'gas' ELSE 'luz' END";
+
+async function listaClientes(env, url, y) {
+  const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "canal"), f = { ver: uno(v("ver"), ["firma", "contratado"]), q: v("q").trim().slice(0, 100), energia: uno(v("energia"), ["luz", "gas"]), para: uno(v("para"), ["hogar", "negocio"]), de: de.de }, viven = Date.now() - DIAS_COMPARATIVA * DIA, hoy = hoyES();
+  const mio = `FROM l WHERE ${suyo(y, "canal")}`, pasa = `${de.sql} AND ? IN ('', ${deGas}) AND ? IN ('', ambito) AND ${contiene("busca")}`, datos = [de.v, f.energia, f.para, palabras(f.q)];
+  // Sin nombre: se borraron los datos del estudio o de la solicitud y nadie ha dicho si al final firmó
+  const [{ results: cs }, sin] = await Promise.all([env.DB.prepare(`${LISTA} SELECT estado, count(*) todos, coalesce(sum(dia >= ?), 0) mes, coalesce(sum(${pasa}), 0) n ${mio} GROUP BY 1`).bind(viven, `${hoy.slice(0, 8)}01`, ...datos, y.v).all(), env.DB.prepare(`SELECT count(*) n FROM resultados WHERE resultado = 'firma' AND ref IS NULL AND ${suyo(y, "canal")}`).bind(y.v).first()]);
+  const x = e => cs.find(r => r.estado === e) || { todos: 0, mes: 0, n: 0 }, F = x("firma"), S = x("contratado"), n = { "": F.n + S.n, firma: F.n, contratado: S.n }, h = hoja(n[f.ver], v("p")), hay = F.todos + S.todos;
+  const { results } = await env.DB.prepare(`${LISTA} SELECT * ${mio} AND ${pasa} AND ? IN ('', estado) ORDER BY estado = 'contratado', CASE estado WHEN 'firma' THEN dia END, dia DESC, nombre, id LIMIT ? OFFSET ?`).bind(viven, y.v, ...datos, f.ver, h.por, h.salta).all();
+  const gente = opcionesDe(y), aqui = `clientes?${filtros({ ...f, p: h.p > 1 ? h.p : "" })}`, u = { cliente: "/panel/clientes/", solicitud: "/panel/", estudio: "/panel/estudio#abre=" };
+  const filas = results.map(c => {
+    const o = JSON.parse(c.tarifa || "null"), q = deQuien(y, c.canal), falta = c.de === "cliente" && c.estado === "contratado" && !c.contratada, dias = c.dia ? Math.round((Date.parse(hoy) - Date.parse(c.dia)) / DIA) : 0;
+    return filaDe({ c: c.estado === "contratado" ? "ve" : "", u: u[c.de] + c.id, nombre: esc(quienEs(c)) || "Sin nombre", sub: [esc(c.telefono), q && `Lo lleva ${esc(q)}`].filter(Boolean).join(". "),
+      medio: `${o ? esc(nombreDe(o)) : esc(c.oferta) || "Sin tarifa apuntada"}${c.permanencia >= hoy ? `<small>Permanencia hasta el ${diaES(c.permanencia)}</small>` : ""}${falta ? `<small><span class="ur">Falta apuntar su contrato</span></small>` : ""}`,
+      lado: `${etResultado(c.estado)} ${et(c.energia === "gas" ? "Gas" : "Luz", c.energia === "gas" ? "gas" : "")} ${c.ambito === "negocio" ? et("Negocio") : ""} ${c.modo === "prueba" ? et("Prueba", "gr") : ""}<small>${!c.dia ? "" : c.estado === "contratado" ? `Desde el ${diaES(c.dia)}` : dias > 5 ? `<span class="ur">Lleva ${dias} días en firma</span>` : `Enviado el ${diaES(c.dia)}`}</small>`,
+      bs: `${llama(c.telefono)}${c.estado !== "firma" ? "" : c.rid ? botones({ id: c.rid, resultado: "firma" }, aqui, true) : `<a class="bt" href="/panel/clientes/${c.id}#contrato">Apuntar contrato</a>`}` });
+  }).join("");
+  return pagina("Clientes", `<div class="cab"><h1>Clientes</h1><a class="bt" href="/panel/avisos/personas">Apuntados a los avisos</a></div>${hay ? cifras([[F.todos, "enviados a firma", "/panel/clientes?ver=firma"], [S.todos, S.todos === 1 ? "contratado" : "contratados", "/panel/clientes?ver=contratado"], [S.mes, "contratados este mes"]]) + cabecera("/panel/clientes", f, "Nombre, teléfono, compañía…", ["ver", [["", "Todos", n[""]], ["firma", "Enviados a firma", n.firma], ["contratado", "Contratados", n.contratado]]], [["energia", "Energía", [["", "Luz y gas"], ["luz", "Luz"], ["gas", "Gas"]]], ["para", "Para", [["", "Todos"], ["hogar", "Hogar"], ["negocio", "Negocio"]]], ...gente.length ? [["de", "De quién", gente]] : []]) : ""}${sin.n ? `<p class="av">${sin.n === 1 ? "Hay 1 enviado a firma" : `Hay ${sin.n} enviados a firma`} sin nombre, porque sus datos ya se borraron. <a href="/panel/analisis/marcar?ver=firma">Di en qué ${sin.n === 1 ? "acabó" : "acabaron"}</a></p>` : ""}
+${filas ? `<ul class="fs">${filas}</ul>${pie("/panel/clientes", f, h, n[f.ver])}` : hay ? vacio("Ninguno coincide", "Prueba con otra palabra o quita algún filtro.") : vacio("Todavía no hay clientes", "Aparecen aquí al marcar una solicitud o un estudio como «Enviado a firma» o «Contratado».")}
+<p class="s" style="margin-top:28px;max-width:80ch">Aquí solo están los enviados a firma y los contratados. Los que vienen de un estudio dejan de salir a los ${DIAS_COMPARATIVA} días y los de una solicitud a los ${Number(env.DIAS)}, cuando se borran sus datos. Los apuntados a los avisos siguen más tiempo.</p>`);
+}
+
+// Todos los que marcaron la casilla de avisos, sean clientes o solo preguntaran: a estos se les busca ahorro
+const APUNTADO = { interesado: "Solo preguntaron", contratado: "Clientes", descartado: "Sin avisos" };
+async function apuntados(env, url, y) {
+  const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "canal"), f = { ver: uno(v("ver"), Object.keys(APUNTADO)), q: v("q").trim().slice(0, 100), energia: uno(v("energia"), ["luz", "gas"]), de: de.de };
+  const donde = `FROM clientes WHERE ${suyo(y, "canal")} AND ${de.sql} AND ? IN ('', energia) AND ${contiene("busca")}`, datos = [y.v, de.v, f.energia, palabras(f.q)];
+  const n = { interesado: 0, contratado: 0, descartado: 0, ...Object.fromEntries((await env.DB.prepare(`SELECT estado, count(*) n ${donde} GROUP BY 1`).bind(...datos).all()).results.map(r => [r.estado, r.n])) }; n[""] = n.interesado + n.contratado + n.descartado;
+  const h = hoja(n[f.ver], v("p")), t = await tarifas(env, url.origin), cs = (await env.DB.prepare(`SELECT * ${donde} AND ? IN ('', estado) ORDER BY estado = 'descartado', creado DESC, id LIMIT ? OFFSET ?`).bind(...datos, f.ver, h.por, h.salta).all()).results.map(lee), filtra = f.ver || f.q || f.energia || f.de, gente = opcionesDe(y);
+  const filas = cs.map(c => { const m = mejora(c, t), q = deQuien(y, c.canal); return filaDe({ c: c.estado === "descartado" ? "gr" : "", u: `/panel/clientes/${c.id}`, nombre: esc(quienEs(c)), sub: [esc(c.correo) || "Sin correo", q && `Lo lleva ${esc(q)}`].filter(Boolean).join(". "), medio: c.tarifa ? esc(nombreDe(c.tarifa)) : "Sin tarifa apuntada",
+    lado: `${et({ interesado: "Solo preguntó", contratado: "Cliente", descartado: "Sin avisos" }[c.estado], { contratado: "ve", descartado: "gr" }[c.estado])} ${et(c.energia === "gas" ? "Gas" : "Luz", c.energia)} ${c.modo === "prueba" ? et("Prueba", "gr") : ""}`, bs: m.oferta ? `<span><b class="ah" style="font-size:22px">${euros(m.antes - m.despues)}</b> menos al año</span>` : `<span class="s">${esc(m.motivo)}</span>` }); }).join("");
+  return pagina("Apuntados a los avisos", `<h1>Avisos</h1>${partes("personas")}${seguimiento(env) ? "" : `<p class="av">El seguimiento está en pruebas. La web todavía no enseña la casilla de avisos, así que aquí no entra nadie.</p>`}<p class="s" style="max-width:75ch;margin:0 0 20px">Marcaron en la web la casilla de avisos. Les buscamos ahorro cada vez que cambian los precios, aunque solo preguntaran.</p>${n[""] || filtra ? cabecera("/panel/avisos/personas", f, "Nombre, teléfono, correo, compañía…", ["ver", [["", "Todos", n[""]], ...Object.entries(APUNTADO).map(([k, x]) => [k, x, n[k]])]], [["energia", "Energía", [["", "Luz y gas"], ["luz", "Luz"], ["gas", "Gas"]]], ...gente.length ? [["de", "De quién", gente]] : []]) : ""}
+${filas ? `<ul class="fs">${filas}</ul>${pie("/panel/avisos/personas", f, h, n[f.ver])}` : filtra ? vacio("Ninguno coincide", "Prueba con otra palabra o quita algún filtro.") : vacio("Todavía no hay nadie", y.jefe ? "Entrarán los hogares que marquen la casilla de avisos." : "Aquí salen los hogares que te pasen y que hayan pedido avisos de tarifas.")}${y.jefe && env.MODO === "prueba" ? `<form method="post" action="/panel/clientes/ejemplos"><button class="g">Crear 4 personas inventadas</button></form>` : ""}`);
+}
+const partes = ya => `<div class="pes"><a href="/panel/avisos"${ya === "avisos" ? ' aria-current="page"' : ""}>Por revisar</a><a href="/panel/avisos/personas"${ya === "personas" ? ' aria-current="page"' : ""}>Apuntados</a></div>`;
+
 export async function panelClientes(req, env, url, p, y) {
-  if (!p.length) {
-    const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "canal"), f = { ver: uno(v("ver"), Object.keys(ESTADO)), q: v("q").trim().slice(0, 100), energia: uno(v("energia"), ["luz", "gas"]), de: de.de };
-    const donde = `FROM clientes WHERE ${suyo(y, "canal")} AND ${de.sql} AND ? IN ('', energia) AND ${contiene("busca")}`, datos = [y.v, de.v, f.energia, palabras(f.q)];
-    const n = Object.fromEntries((await env.DB.prepare(`SELECT estado, count(*) n ${donde} GROUP BY 1`).bind(...datos).all()).results.map(r => [r.estado, r.n])); n[""] = Object.values(n).reduce((a, b) => a + b, 0);
-    const h = hoja(n[f.ver] || 0, v("p")), t = await tarifas(env, url.origin), cs = (await env.DB.prepare(`SELECT * ${donde} AND ? IN ('', estado) ORDER BY estado = 'descartado', creado DESC, id LIMIT ? OFFSET ?`).bind(...datos, f.ver, h.por, h.salta).all()).results.map(lee), filtra = Object.values(f).some(Boolean), gente = opcionesDe(y);
-    const filas = cs.map(c => { const m = mejora(c, t); return `<li class="${c.estado === "descartado" ? "hecha" : ""}"><a class="f" href="/panel/clientes/${c.id}"><b>${ESTADO[c.estado]}</b><span>${esc(quienEs(c))}${deQuien(y, c.canal) ? `, de ${esc(deQuien(y, c.canal))}` : ""}<br>${c.tarifa ? esc(nombreDe(c.tarifa)) : "Sin tarifa apuntada"}</span><span>${m.oferta ? `<b>${euros(m.antes - m.despues)} menos al año</b>` : esc(m.motivo)}${c.modo === "prueba" ? "<br>Prueba" : ""}</span></a></li>`; }).join("");
-    return pagina("Clientes", `<h1>Clientes</h1>${seguimiento(env) ? "" : `<p class="av">El seguimiento está en pruebas. La web todavía no enseña la casilla de avisos, así que aquí no entra nadie.</p>`}${n[""] || filtra ? cabecera("/panel/clientes", f, "Nombre, teléfono, correo, compañía…", ["ver", [["", "Todos", n[""]], ["interesado", "Interesados", n.interesado || 0], ["contratado", "Contratados", n.contratado || 0], ["descartado", "Sin avisos", n.descartado || 0]]], [["energia", "Energía", [["", "Luz y gas"], ["luz", "Luz"], ["gas", "Gas"]]], ...gente.length ? [["de", "De quién", gente]] : []]) : ""}${filas ? `<ul>${filas}</ul>${pie("/panel/clientes", f, h, n[f.ver])}` : filtra ? "<p><b>Ningún cliente coincide.</b></p>" : `<p>Todavía no hay ninguno. ${y.jefe ? "Entrarán los hogares que marquen la casilla de avisos." : "Aquí salen los hogares que te pasen y que hayan pedido avisos de tarifas."}</p>`}${y.jefe && env.MODO === "prueba" ? `<form method="post" action="/panel/clientes/ejemplos"><button>Crear 4 clientes inventados</button></form>` : ""}`);
-  }
-  if (p[0] === "ejemplos" && y.jefe && req.method === "POST" && env.MODO === "prueba") { await ejemplos(env, url.origin); return vuelve("/panel/clientes"); }
+  if (!p.length) return listaClientes(env, url, y);
+  if (p[0] === "ejemplos" && y.jefe && req.method === "POST" && env.MODO === "prueba") { await ejemplos(env, url.origin); return vuelve("/panel/avisos/personas"); }
   const c = lee(await env.DB.prepare(`SELECT * FROM clientes WHERE id = ? AND ${suyo(y, "canal")}`).bind(p[0], y.v).first());
-  if (!c) return pagina("No existe", "<h1>Este cliente ya no está en la lista</h1><p><a href='/panel/clientes'>Volver</a></p>", 404);
+  if (!c) return pagina("No existe", "<h1>Este cliente ya no está en la lista</h1><p><a href='/panel/avisos/personas'>Volver</a></p>", 404);
   if (p[1] === "borrar" && !y.jefe) return pagina("No permitido", "<h1>No permitido</h1>", 403);
   const t = await tarifas(env, url.origin);
   if (req.method === "POST") {
     const f = await req.formData();
-    if (p[1] === "borrar") { await borraCliente(env, c.id); return vuelve("/panel/clientes"); }
+    if (p[1] === "borrar") { await borraCliente(env, c.id); return vuelve("/panel/avisos/personas"); }
     if (f.has("version") && f.get("version") !== version(c)) return pagina("Ha cambiado", `<h1>Otra persona acaba de cambiar esta ficha</h1><p>No hemos guardado lo tuyo para no borrar lo suyo. Mira cómo está ahora y, si hace falta, repítelo.</p><p><a href="/panel/clientes/${c.id}">Ver la ficha</a></p>`, 409);
     if (p[1] === "contratado") {
       const o = f.get("tarifa") === "igual" ? c.tarifa : (t[c.energia] || []).find(x => slug(x) === f.get("tarifa")), dia = String(f.get("dia"));
       if (!o || !/^\d{4}-\d\d-\d\d$/.test(dia) || Number.isNaN(Date.parse(dia)) || dia > sumaMeses(hoyES(), 3)) return pagina("Faltan datos", `<h1>Revisa la tarifa y el día del contrato</h1><p><a href="/panel/clientes/${c.id}">Volver</a></p>`, 400);
-      await env.DB.prepare("UPDATE clientes SET estado = 'contratado', tarifa = ?, contratada = ?, permanencia = ?, consentimiento = ? WHERE id = ?").bind(JSON.stringify(o), dia, o.permanencia ? sumaMeses(dia, Number(o.permanencia)) : null, JSON.stringify({ ...c.consentimiento, vistas: vistas(t, c.energia) }), c.id).run();
+      await env.DB.prepare("UPDATE clientes SET estado = CASE estado WHEN 'descartado' THEN estado ELSE 'contratado' END, tarifa = ?, contratada = ?, permanencia = ?, consentimiento = ? WHERE id = ?").bind(JSON.stringify(o), dia, o.permanencia ? sumaMeses(dia, Number(o.permanencia)) : null, JSON.stringify({ ...c.consentimiento, vistas: vistas(t, c.energia) }), c.id).run();
       await marcaSolicitud(env, c.consentimiento.solicitud, "contratado");
+    }
+    if (p[1] === "firma") await marcaSolicitud(env, c.consentimiento.solicitud, "firma");
+    // Se marcó por error, o al final no firmó: deja de salir en Clientes y sigue en los avisos
+    if (p[1] === "sin-contrato") {
+      await env.DB.prepare("UPDATE clientes SET estado = CASE estado WHEN 'contratado' THEN 'interesado' ELSE estado END, contratada = NULL, permanencia = NULL WHERE id = ?").bind(c.id).run();
+      await marcaSolicitud(env, c.consentimiento.solicitud, "pendiente");
     }
     if (p[1] === "estado") await env.DB.prepare("UPDATE clientes SET estado = ? WHERE id = ?").bind(f.get("a") === "avisar" ? (c.contratada ? "contratado" : "interesado") : "descartado", c.id).run();
     if (p[1] === "consumo") {
@@ -183,19 +229,21 @@ export async function panelClientes(req, env, url, p, y) {
     return vuelve(`/panel/clientes/${c.id}`);
   }
   if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar a este cliente?</h1><p>Se borran sus datos de seguimiento y sus avisos. No se puede deshacer.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
-  const m = mejora(c, t), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "", { results: av } = await env.DB.prepare("SELECT * FROM avisos WHERE cliente = ? AND estado = 'enviado' ORDER BY creado DESC").bind(c.id).all();
-  return pagina(quienEs(c), `<h1>${esc(quienEs(c))}</h1>${c.modo === "prueba" ? '<p class="av">Cliente de prueba.</p>' : ""}
-<p class="${m.oferta ? "ah" : ""}">${m.oferta ? `${euros(m.antes - m.despues)} menos al año` : esc(m.motivo)}</p>${m.oferta ? `<p>Con ${esc(nombreDe(m.oferta))}: ${euros(m.despues)} al año en vez de ${euros(m.antes)}.</p>` : ""}
-<dl>${fila("Estado", ESTADO[c.estado])}${fila(c.estado === "contratado" ? "Contrató" : "Le interesó", c.tarifa && esc(nombreDe(c.tarifa)))}${fila("Desde", diaES(c.contratada))}${fila("Permanencia hasta", diaES(c.permanencia))}${fila("Correo", esc(c.correo))}${fila("Teléfono", esc(c.telefono))}${fila("Pidió avisos", `${fecha(c.consentimiento.cuando)}<br><span class="s">«${esc(c.consentimiento.texto)}»</span>`)}${fila("Avisos enviados", av.map(a => `${fecha(a.creado)}: ${esc(nombreDe(JSON.parse(a.oferta)))}`).join("<br>"))}</dl>${await cajaPase(env, y, "cliente", c)}
-<h2>¿Ha contratado?</h2><form class="campos" method="post" action="/panel/clientes/${c.id}/contratado"><input type="hidden" name="version" value="${version(c)}"><label>Tarifa<select name="tarifa" required><option value="">Elige</option>${c.tarifa ? `<option value="igual">${esc(nombreDe(c.tarifa))}, con los precios que vio</option>` : ""}${vigentes(t, c.energia, hoyES()).map(o => `<option value="${slug(o)}">${esc(nombreDe(o))}, con los precios de hoy</option>`).join("")}</select></label><label>Día del contrato<input type="date" name="dia" value="${c.contratada || hoyES()}" required></label><button>Guardar contrato</button></form>
-<h2>Su consumo</h2><form class="campos" method="post" action="/panel/clientes/${c.id}/consumo"><input type="hidden" name="version" value="${version(c)}">${CAMPOS[c.energia].map(([k, tx]) => `<label>${tx}<input name="${k}" inputmode="decimal" value="${c.consumo ? String(c.consumo[k]).replace(".", ",") : ""}"></label>`).join("")}${c.energia === "luz" ? `<label>Reparto<select name="uno"><option value="no">Por periodos</option><option value="si"${c.consumo?.uno ? " selected" : ""}>Todo en P1</option></select></label>` : `<label>Peaje<select name="peaje">${[1, 2, 3].map(i => `<option${c.consumo?.peaje === "RL." + i ? " selected" : ""}>RL.${i}</option>`).join("")}</select></label>`}<button>Guardar consumo</button></form>
-<form method="post" action="/panel/clientes/${c.id}/estado"><button name="a" value="${c.estado === "descartado" ? "avisar" : "parar"}">${c.estado === "descartado" ? "Volver a avisarle" : "No avisarle más"}</button></form>${y.jefe ? `<form action="/panel/clientes/${c.id}/borrar"><button class="b">Borrar</button></form>` : ""}`);
+  const m = mejora(c, t), dato = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "", { results: av } = await env.DB.prepare("SELECT * FROM avisos WHERE cliente = ? AND estado = 'enviado' ORDER BY creado DESC").bind(c.id).all();
+  const sol = c.consentimiento.solicitud && await env.DB.prepare(`SELECT s.id, r.resultado FROM solicitudes s JOIN resultados r ON r.ref = s.id WHERE s.id = ? AND ${suyo(y, "s.canal")}`).bind(c.consentimiento.solicitud, y.v).first(), firmado = !!c.contratada || c.estado === "contratado" || sol?.resultado === "contratado", firma = sol?.resultado === "firma", cliente = firmado || firma, ver = `<input type="hidden" name="version" value="${version(c)}">`;
+  return pagina(quienEs(c), `<a class="vo" href="${cliente ? "/panel/clientes" : "/panel/avisos/personas"}">‹ ${cliente ? "Clientes" : "Apuntados a los avisos"}</a><h1>${esc(quienEs(c))}</h1><div class="tl">${cliente ? etResultado(firma ? "firma" : "contratado") : et("Solo preguntó")} ${et(c.energia === "gas" ? "Gas" : "Luz", c.energia)} ${c.estado === "descartado" ? et("Sin avisos", "gr") : ""} ${c.modo === "prueba" ? et("Prueba", "gr") : ""}</div>
+<div class="dc"><div><section class="cj ve">${m.oferta ? `<div class="ah">${euros(m.antes - m.despues)} menos al año</div><p style="margin:10px 0 0">Con ${esc(nombreDe(m.oferta))}: ${euros(m.despues)} al año en vez de ${euros(m.antes)}.</p>` : `<b>${esc(m.motivo)}</b>`}</section>
+<section class="cj"><h2>Sus datos</h2><dl>${dato(c.contratada ? "Contrató" : "Le interesó", c.tarifa && esc(nombreDe(c.tarifa)))}${dato("Desde", diaES(c.contratada))}${dato("Permanencia hasta", diaES(c.permanencia))}${dato("Correo", c.correo && `<a href="mailto:${esc(c.correo)}">${esc(c.correo)}</a>`)}${dato("Teléfono", c.telefono && `<a href="tel:${esc(c.telefono)}">${esc(c.telefono)}</a>`)}${dato("Pidió avisos", `${fecha(c.consentimiento.cuando)}<br><span class="s">«${esc(c.consentimiento.texto)}»</span>`)}${dato("Avisos enviados", av.map(a => `${fecha(a.creado)}: ${esc(nombreDe(JSON.parse(a.oferta)))}`).join("<br>"))}${dato("Solicitud", sol && `<a href="/panel/${sol.id}">Ver su solicitud</a>`)}</dl></section>
+<section class="cj"><h2>Su consumo</h2><form class="campos an" method="post" action="/panel/clientes/${c.id}/consumo">${ver}${CAMPOS[c.energia].map(([k, tx]) => `<label>${tx}<input name="${k}" inputmode="decimal" value="${c.consumo ? String(c.consumo[k]).replace(".", ",") : ""}"></label>`).join("")}${c.energia === "luz" ? `<label>Reparto<select name="uno"><option value="no">Por periodos</option><option value="si"${c.consumo?.uno ? " selected" : ""}>Todo en P1</option></select></label>` : `<label>Peaje<select name="peaje">${[1, 2, 3].map(i => `<option${c.consumo?.peaje === "RL." + i ? " selected" : ""}>RL.${i}</option>`).join("")}</select></label>`}<button>Guardar consumo</button></form></section></div>
+<div><section class="cj" id="contrato"><h2>${firmado ? "Su contrato" : "¿Ha contratado?"}</h2>${sol?.resultado === "pendiente" && !firmado ? `<form method="post" action="/panel/clientes/${c.id}/firma" style="margin:0 0 20px"><button class="g">Enviado a firma</button></form>` : ""}<form class="campos" method="post" action="/panel/clientes/${c.id}/contratado">${ver}<label>Tarifa<select name="tarifa" required><option value="">Elige</option>${c.tarifa ? `<option value="igual"${firmado && c.contratada ? " selected" : ""}>${esc(nombreDe(c.tarifa))}, con los precios que vio</option>` : ""}${vigentes(t, c.energia, hoyES()).map(o => `<option value="${slug(o)}">${esc(nombreDe(o))}, con los precios de hoy</option>`).join("")}</select></label><label>Día del contrato<input type="date" name="dia" value="${c.contratada || hoyES()}" required></label><button>${firmado && c.contratada ? "Cambiar contrato" : "Guardar contrato"}</button></form>${cliente ? `<form method="post" action="/panel/clientes/${c.id}/sin-contrato">${ver}<button class="g">Al final no ha contratado</button></form>` : ""}</section>
+${await cajaPase(env, y, "cliente", c).then(x => x && `<section class="cj">${x}</section>`)}
+<section class="cj"><h2>Avisos</h2><form method="post" action="/panel/clientes/${c.id}/estado"><button class="g" name="a" value="${c.estado === "descartado" ? "avisar" : "parar"}">${c.estado === "descartado" ? "Volver a avisarle" : "No avisarle más"}</button></form>${y.jefe ? `<form action="/panel/clientes/${c.id}/borrar"><button class="b">Borrar</button></form>` : ""}</section></div></div>`);
 }
 
 // ---------- Panel: avisos ----------
 const APAGADO = "El envío a clientes de verdad está apagado. Solo salen los de prueba, y llegan al correo de la web, no al cliente.";
 export async function panelAvisos(req, env, url, p, y) {
-  const real = puedeEnviar(env) ? 1 : 0, vuelta = "<p><a href='/panel/avisos'>Volver</a></p>";
+  const real = puedeEnviar(env) ? 1 : 0, atras = "<p><a href='/panel/avisos'>Volver</a></p>";
   // Calcular rehace los avisos de todos, y las muestras van al correo de quien lleva la web
   if (!y.jefe && (p[0] === "calcular" || p[1] === "probar")) return pagina("No permitido", "<h1>No permitido</h1>", 403);
   const mios = `cliente IN (SELECT id FROM clientes WHERE ${suyo(y, "canal")})`;
@@ -204,35 +252,44 @@ export async function panelAvisos(req, env, url, p, y) {
     // Solo se aprueba lo que había cuando se abrió la página, no lo que se haya calculado después
     const hasta = Number((await req.formData()).get("hasta")) || 0;
     const { meta } = await env.DB.prepare(`UPDATE avisos SET estado = 'aprobado' WHERE estado = 'preparado' AND creado <= ? AND cliente IN (SELECT id FROM clientes WHERE estado <> 'descartado' AND (modo = 'prueba' OR ? = 1)) AND ${mios}`).bind(hasta, real, y.v).run();
-    if (!meta.changes) return pagina("Avisos", `<h1>No hay nada que enviar</h1><p>Los avisos han cambiado desde que abriste la página.</p>${vuelta}`);
+    if (!meta.changes) return pagina("Avisos", `<h1>No hay nada que enviar</h1><p>Los avisos han cambiado desde que abriste la página.</p>${atras}`);
     await enviaAprobados(env);
     return vuelve("/panel/avisos");
   }
   if (p[0] === "enviar") {
     const r = await env.DB.prepare(`SELECT count(*) n, coalesce(max(a.creado), 0) hasta, avg(a.antes - a.despues) media, sum(c.modo = 'prueba') pruebas FROM avisos a JOIN clientes c ON c.id = a.cliente WHERE a.estado = 'preparado' AND (c.modo = 'prueba' OR ? = 1) AND ${suyo(y, "c.canal")}`).bind(real, y.v).first();
-    if (!r.n) return pagina("Avisos", `<h1>No hay nada que enviar</h1>${real ? "" : `<p>${APAGADO}</p>`}${vuelta}`);
+    if (!r.n) return pagina("Avisos", `<h1>No hay nada que enviar</h1>${real ? "" : `<p>${APAGADO}</p>`}${atras}`);
     return pagina("Dar el visto bueno", `<h1>¿Enviamos ${r.n} ${r.n === 1 ? "correo" : "correos"}?</h1><p>El ahorro medio es de ${euros(r.media)} al año.${r.pruebas ? ` ${r.pruebas === r.n ? "Son de prueba" : `${r.pruebas} son de prueba`} y llegan ${y.jefe ? `a ti, a ${esc(env.AVISO_PARA)}` : "al correo de la web, no al cliente"}.` : ""}</p><p>Una vez enviados, no se pueden recuperar.</p><form method="post"><input type="hidden" name="hasta" value="${r.hasta}"><button>Sí, enviar</button></form><form action="/panel/avisos"><button class="b">Volver</button></form>`);
   }
+  if (p[0] === "personas" && p.length === 1) return apuntados(env, url, y);
   if (p.length === 2 && req.method === "POST") {
-    if (p[1] === "reintentar") { await env.DB.prepare(`UPDATE avisos SET estado = 'aprobado' WHERE id = ? AND estado IN ('fallo', 'enviando') AND ${mios}`).bind(p[0], y.v).run(); await enviaAprobados(env); return vuelve("/panel/avisos"); }
-    if (p[1] === "descartar") { await env.DB.prepare(`UPDATE avisos SET estado = 'descartado' WHERE id = ? AND estado <> 'enviado' AND ${mios}`).bind(p[0], y.v).run(); return vuelve("/panel/avisos"); }
+    const lista = async () => vuelve(vuelta("/panel/avisos", (await req.formData().catch(() => null))?.get("vuelve")));
+    if (p[1] === "reintentar") { await env.DB.prepare(`UPDATE avisos SET estado = 'aprobado' WHERE id = ? AND estado IN ('fallo', 'enviando') AND ${mios}`).bind(p[0], y.v).run(); await enviaAprobados(env); return lista(); }
+    if (p[1] === "descartar") { await env.DB.prepare(`UPDATE avisos SET estado = 'descartado' WHERE id = ? AND estado <> 'enviado' AND ${mios}`).bind(p[0], y.v).run(); return lista(); }
     const a = p[1] === "probar" && await env.DB.prepare("SELECT * FROM avisos WHERE id = ?").bind(p[0]).first(), c = a && lee(await env.DB.prepare("SELECT * FROM clientes WHERE id = ?").bind(a.cliente).first());
-    if (!c) return pagina("No existe", `<h1>Este aviso ya no está pendiente</h1>${vuelta}`, 404);
-    try { await envia(env, c, { ...a, oferta: JSON.parse(a.oferta) }, true); } catch (e) { console.error("muestra de aviso", e.code || e.message); return pagina("No enviado", `<h1>No se ha podido enviar</h1><p>Inténtalo dentro de unos minutos.</p>${vuelta}`, 502); }
-    return pagina("Enviado", `<h1>Te lo hemos mandado a ti</h1><p>Míralo en ${esc(env.AVISO_PARA)}. El cliente no ha recibido nada y el aviso sigue pendiente.</p>${vuelta}`);
+    if (!c) return pagina("No existe", `<h1>Este aviso ya no está pendiente</h1>${atras}`, 404);
+    try { await envia(env, c, { ...a, oferta: JSON.parse(a.oferta) }, true); } catch (e) { console.error("muestra de aviso", e.code || e.message); return pagina("No enviado", `<h1>No se ha podido enviar</h1><p>Inténtalo dentro de unos minutos.</p>${atras}`, 502); }
+    return pagina("Enviado", `<h1>Te lo hemos mandado a ti</h1><p>Míralo en ${esc(env.AVISO_PARA)}. El cliente no ha recibido nada y el aviso sigue pendiente.</p>${atras}`);
   }
-  const { results } = await env.DB.prepare(`SELECT a.id aid, a.estado aestado, a.oferta aoferta, a.antes, a.despues, c.* FROM avisos a JOIN clientes c ON c.id = a.cliente WHERE (a.estado IN ('preparado', 'aprobado', 'fallo') OR (a.estado = 'enviando' AND a.creado < ?)) AND ${suyo(y, "c.canal")} ORDER BY a.antes - a.despues DESC LIMIT 200`).bind(Date.now() - 6e5, y.v).all();
-  const por = e => results.filter(r => e.includes(r.aestado)), listos = por(["preparado"]), espera = por(["aprobado"]), mal = por(["fallo", "enviando"]), salen = listos.filter(r => real || r.modo === "prueba").length;
-  const uno = r => {
-    const c = lee(r), a = { oferta: JSON.parse(r.aoferta), antes: r.antes, despues: r.despues }, m = mensaje(env, c, a), boton = (que, tx, cl = "g") => `<form method="post" action="/panel/avisos/${r.aid}/${que}"><button class="${cl}">${tx}</button></form>`;
-    return `<section class="aviso"><span class="ah">${euros(a.antes - a.despues)} menos al año</span><p><a href="/panel/clientes/${c.id}"><b>${esc(quienEs(c))}</b></a>${deQuien(y, c.canal) ? ` (${esc(deQuien(y, c.canal))})` : ""}: de ${c.tarifa ? esc(nombreDe(c.tarifa)) : "su tarifa actual"} a ${esc(nombreDe(a.oferta))}.${c.modo === "prueba" ? " Es de prueba." : ""}</p><details><summary>Ver el correo</summary><pre>${esc(m.asunto)}\n\n${esc(m.texto)}</pre></details>
-${r.aestado === "preparado" ? y.jefe ? boton("probar", "Mandarme una muestra") : "" : boton("reintentar", "Volver a intentarlo")}${boton("descartar", "No enviarlo", "b")}</section>`;
+  const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "c.canal"), f = { q: v("q").trim().slice(0, 100), energia: uno(v("energia"), ["luz", "gas"]), quien: uno(v("quien"), ["clientes", "resto"]), de: de.de }, base = `FROM avisos a JOIN clientes c ON c.id = a.cliente WHERE ${suyo(y, "c.canal")}`;
+  const donde = `${base} AND a.estado = 'preparado' AND ${de.sql} AND ? IN ('', c.energia) AND ? IN ('', CASE c.estado WHEN 'contratado' THEN 'clientes' ELSE 'resto' END) AND ${contiene("c.busca")}`, datos = [y.v, de.v, f.energia, f.quien, palabras(f.q)], campos = "a.id aid, a.estado aestado, a.oferta aoferta, a.antes, a.despues, c.*, (SELECT resultado FROM resultados r WHERE r.ref = json_extract(c.consentimiento, '$.solicitud')) acabo";
+  const [t, { n }, { results: mal }] = await Promise.all([
+    env.DB.prepare(`SELECT coalesce(sum(a.estado = 'preparado'), 0) listos, coalesce(sum(a.estado = 'preparado' AND (c.modo = 'prueba' OR ? = 1)), 0) salen, avg(CASE a.estado WHEN 'preparado' THEN a.antes - a.despues END) media, coalesce(sum(a.estado = 'aprobado'), 0) espera, coalesce(sum(a.estado = 'enviado' AND a.creado > ?), 0) enviados ${base}`).bind(real, Date.now() - 30 * DIA, y.v).first(),
+    env.DB.prepare(`SELECT count(*) n ${donde}`).bind(...datos).first(),
+    env.DB.prepare(`SELECT ${campos} ${base} AND (a.estado = 'fallo' OR (a.estado = 'enviando' AND a.creado < ?)) ORDER BY a.creado DESC LIMIT 50`).bind(y.v, Date.now() - 6e5).all()]);
+  const h = hoja(n, v("p"), 18), { results } = await env.DB.prepare(`SELECT ${campos} ${donde} ORDER BY a.antes - a.despues DESC, a.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all(), aqui = esc(filtros({ ...f, p: h.p > 1 ? h.p : "" })), gente = opcionesDe(y), filtra = Object.values(f).some(Boolean);
+  const tarjeta = r => {
+    const c = lee(r), a = { oferta: JSON.parse(r.aoferta), antes: r.antes, despues: r.despues }, m = mensaje(env, c, a), q = deQuien(y, c.canal), boton = (que, tx, cl = "g") => `<form method="post" action="/panel/avisos/${r.aid}/${que}"><input type="hidden" name="vuelve" value="${aqui}"><button class="${cl}">${tx}</button></form>`;
+    return `<li class="ta"><div class="tl">${et(c.energia === "gas" ? "Gas" : "Luz", c.energia)}${c.estado === "contratado" ? et("Cliente", "ve") : r.acabo === "firma" ? etResultado("firma") : et("Solo preguntó")}${c.modo === "prueba" ? et("Prueba", "gr") : ""}</div><h3><a href="/panel/clientes/${c.id}">${esc(quienEs(c))}</a></h3>${q ? `<p class="s">Lo lleva ${esc(q)}</p>` : ""}<div class="ah">${euros(a.antes - a.despues)} <small>menos al año</small></div>
+<p class="s">De ${c.tarifa ? esc(nombreDe(c.tarifa)) : "lo que paga ahora"} a <b>${esc(nombreDe(a.oferta))}</b></p><details><summary>Ver el correo</summary><pre>${esc(m.asunto)}\n\n${esc(m.texto)}</pre></details>
+<div class="bs">${r.aestado === "preparado" ? y.jefe ? boton("probar", "Mandarme una muestra") : "" : boton("reintentar", "Volver a intentarlo")}${boton("descartar", "No enviarlo", "b")}</div></li>`;
   };
-  return pagina("Avisos", `<h1>Avisos por enviar</h1>${listos.length && !real ? `<p class="av">${APAGADO}</p>` : ""}<p>Los correos se preparan solos cuando cambian los precios y salen cuando das el visto bueno.</p>
-${espera.length ? `<p><b>${espera.length} ya aprobados.</b> Van saliendo solos, unos cuantos cada hora.</p>` : ""}${salen ? `<a class="bt p" href="/panel/avisos/enviar">Revisar y enviar ${salen === 1 ? "1 correo" : `${salen} correos`}</a>` : ""}
-${mal.length ? `<h2>No han salido bien</h2><p>Comprueba si le ha llegado antes de repetirlo.</p>${mal.map(uno).join("")}` : ""}${listos.map(uno).join("") || "<p><b>No hay ninguno pendiente.</b></p>"}
+  return pagina("Avisos", `<style>.tas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:18px}.ta{display:flex;flex-direction:column;gap:10px;padding:18px;border:1.5px solid #cfe0d7;border-radius:20px;overflow-wrap:anywhere}.ta:hover{border-color:#1fe082;box-shadow:0 10px 26px #052a1b1c}.ta .tl,.ta p,.ta h3{margin:0}.ta h3{font-size:20px;line-height:1.2}.ta h3 a{color:inherit;text-decoration:none}.ta h3 a:hover{text-decoration:underline}.ta .ah small{font:500 15px Figtree,sans-serif;color:#4a6458}.ta summary{font-weight:600;cursor:pointer;padding:6px 0}.ta .bs{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}.ta form{margin:0}.ta button{min-height:44px;padding:6px 13px;font-size:15px}.ta b{color:#052a1b}</style>
+<div class="cab"><h1>Avisos</h1>${t.salen ? `<a class="bt p" href="/panel/avisos/enviar">Revisar y enviar ${t.salen === 1 ? "1 correo" : `${t.salen} correos`}</a>` : ""}</div>${partes("avisos")}${t.listos && !real ? `<p class="av">${APAGADO}</p>` : ""}
+${t.listos || t.espera || t.enviados ? cifras([[t.listos, "por revisar"], ...t.media ? [[euros(t.media), "de ahorro medio al año"]] : [], ...t.espera ? [[t.espera, "aprobados, van saliendo solos"]] : [], [t.enviados, "enviados en 30 días"]]) : ""}
+${mal.length ? `<h2>No han salido bien</h2><p>Comprueba si le ha llegado antes de repetirlo.</p><ul class="tas">${mal.map(tarjeta).join("")}</ul><h2>Por revisar</h2>` : ""}${t.listos ? cabecera("/panel/avisos", f, "Nombre, teléfono, compañía…", null, [["energia", "Energía", [["", "Luz y gas"], ["luz", "Luz"], ["gas", "Gas"]]], ["quien", "Quién", [["", "Todos"], ["clientes", "Clientes"], ["resto", "Solo preguntaron"]]], ...gente.length ? [["de", "De quién", gente]] : []]) : ""}${results.length ? `<ul class="tas">${results.map(tarjeta).join("")}</ul>${pie("/panel/avisos", f, h, n)}` : filtra && t.listos ? vacio("Ninguno coincide", "Prueba con otra palabra o quita algún filtro.") : vacio("No hay ninguno pendiente", "Los correos se preparan solos cuando cambian los precios.")}
 ${y.jefe ? `<form method="post" action="/panel/avisos/calcular"><button class="g">Volver a calcular con los precios de hoy</button></form>` : ""}
-<p class="s" style="margin-top:22px">Solo sale quien ahorra al menos ${REGLAS.ahorroMinimo} € al año, no ha recibido un aviso en ${REGLAS.diasEntreAvisos} días y no tiene permanencia, o le queda menos de un mes.</p>`);
+<p class="s" style="margin-top:22px;max-width:80ch">Nada sale sin tu visto bueno. Solo entra quien ahorra al menos ${REGLAS.ahorroMinimo} € al año, no ha recibido un aviso en ${REGLAS.diasEntreAvisos} días y no tiene permanencia, o le queda menos de un mes.</p>`);
 }
 
 // Clientes inventados para probar. Sin teléfono, y con el correo de la persona que lleva la web.
