@@ -1,5 +1,5 @@
 // Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos y las ofertas que se guardan y una copia de cada estudio descargado, durante 7 días.
-import { desglose, HIDPRO, REP, sinIVA, slug } from "./calculo.js";
+import { cabe, desglose, HIDPRO, REP, sinIVA, slug } from "./calculo.js";
 import { bytes, ent, eur, hojaCuentas, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
 
 const DIAS = 3; // duración de la oferta: siempre 3 días, salvo que la tarifa venza antes
@@ -81,12 +81,13 @@ function reune() {
       : [{ n: luz ? "Contador y bono social" : "Alquiler del contador", v: eur(nuevo.cont + nuevo.bono) }, { n: luz ? "Impuesto eléctrico" : "Impuesto de hidrocarburos", v: eur(nuevo.esp) }, { n: "IVA del 21 %", v: resto(nuevo.tot, nuevo.pot, nuevo.con, extra, nuevo.cont + nuevo.bono, nuevo.esp) }]];
   // Precio variable: de qué mes son los precios y si cambian cada mes. Escrita a mano, son los de hoy
   const vt = aMano ? null : varia, mp = vt?.mesPrecio && new Date(`${vt.mesPrecio}-15T12:00:00`), variable = !o.duracion && { cada: vt?.cambia === "mensual", de: mp ? mp.toLocaleDateString("es-ES", { month: "long" }) : "hoy", largo: mp ? mp.toLocaleDateString("es-ES", { month: "long", year: "numeric" }) : "hoy" };
-  return { nombre, o, nuevo, variable, aviso: vivas().find(x => x.id === elegida)?.aviso, cuentas: cuentas(c, o, nuevo, { variable, luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
+  const lista = vivas().find(x => x.id === elegida), rebaja = !aMano && lista?.descuento ? ` La potencia lleva un ${nf(lista.descuento, 0)} % de descuento solo el primer año.` : "";
+  return { nombre, o, nuevo, variable, aviso: lista?.aviso, cuentas: cuentas(c, o, nuevo, { variable, luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
     base: `Calculado con los datos de tu factura: ${cons} kWh en ${c.dias} días${luz ? ` y ${pot} kW contratados` : ""}.`,
     reparto: s6 ? (c.kwh.filter(x => x > 0).length > 1 ? c.kwh.map((v, i) => ({ n: `P${i + 1}`, kwh: v })).filter(r => r.kwh > 0) : null) : luz && !c.uno ? [["Punta", c.c1], ["Llano", c.c2], ["Valle", c.c3]].map(([n, v]) => ({ n, kwh: v })) : null,
     nota: $("nota").value.trim(), gestor: $("gestor").value.trim(), telefono: $("telefono").value.trim(),
-    letraCorta: variable ? `El precio ${variable.cada ? "cambia cada mes según el mercado" : "es variable"}: ahorro estimado con los de ${variable.largo}. Impuestos incluidos.` : `Ahorro estimado si gastas lo mismo todo el año. ${neg() ? "IVA y demás impuestos incluidos." : "Impuestos incluidos."}`,
-    letra: variable ? `${variable.cada ? "El precio cambia cada mes según el mercado" : "Precio variable: puede subir o bajar"}, y el ahorro no está garantizado. Estimado con ${luz ? "una factura y " : ""}los precios de ${variable.largo}, ${neg() ? "IVA y demás impuestos incluidos" : "impuestos incluidos"}${luz ? "" : "; si la factura es de invierno, será menor"}.${est ? " Reparto de horas estimado." : ""} Válido hasta el ${pz.fecha}.` : `Ahorro estimado${s6 ? ` a partir de una factura: en ${PEAJE[$("peaje").value]}, los periodos cambian según el mes` : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${neg() ? "IVA y demás impuestos de hoy incluidos." : "Impuestos de hoy incluidos."} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
+    letraCorta: variable ? `El precio ${variable.cada ? "cambia cada mes según el mercado" : "es variable"}: ahorro estimado con los de ${variable.largo}. Impuestos incluidos.` : `Ahorro estimado si gastas lo mismo todo el año. ${neg() ? "IVA y demás impuestos incluidos." : "Impuestos incluidos."}${rebaja}`,
+    letra: variable ? `${variable.cada ? "El precio cambia cada mes según el mercado" : "Precio variable: puede subir o bajar"}, y el ahorro no está garantizado. Estimado con ${luz ? "una factura y " : ""}los precios de ${variable.largo}, ${neg() ? "IVA y demás impuestos incluidos" : "impuestos incluidos"}${luz ? "" : "; si la factura es de invierno, será menor"}.${est ? " Reparto de horas estimado." : ""} Válido hasta el ${pz.fecha}.` : `Ahorro estimado${s6 ? ` a partir de una factura: en ${PEAJE[$("peaje").value]}, los periodos cambian según el mes` : " si gastas lo mismo todo el año"}${luz ? "" : "; con una factura de invierno, el ahorro real será menor"}.${est ? " Reparto de horas estimado." : ""} ${neg() ? "IVA y demás impuestos de hoy incluidos." : "Impuestos de hoy incluidos."}${rebaja} Después del ${pz.fecha}, este estudio se vuelve a calcular con los precios de ese día.` };
 }
 
 // Cada línea de la factura nueva, los precios medios de hoy y lo que mueve cada céntimo
@@ -114,7 +115,7 @@ const precio6 = v => nf(v, 6).replace(/(,\d{4}\d*?)0+$/, "$1");
 
 function ofertas() {
   let c = null; try { c = factura(); } catch { }
-  const l = vivas().map(o => ({ o, id: o.id, ah: c && (c.total - desglose(k(), c, o).tot) * 365 / c.dias })); if (c) l.sort((a, b) => b.ah - a.ah);
+  const l = vivas().filter(o => !c || cabe(k(), c, o)).map(o => ({ o, id: o.id, ah: c && (c.total - desglose(k(), c, o).tot) * 365 / c.dias })); if (c) l.sort((a, b) => b.ah - a.ah);
   // Al cambiar el peaje de gas, se pasa a la misma tarifa en el peaje nuevo. Lo escrito a mano no se toca
   if (elegida && elegida !== "*" && !l.some(x => x.id === elegida)) { if (aMano || abierta) elegida = "*"; else { const n = marca($("compania").value + " " + $("tarifa").value), x = l.find(x => slug(x.o) === n); elegida = null; elige(x?.id ?? null); elegida = x?.id ?? null; } }
   if (!elegida && c && l[0]) elige(l[0].id);

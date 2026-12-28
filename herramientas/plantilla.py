@@ -12,18 +12,19 @@ FILAS = 200
 P6 = range(1, 7)
 FIN = ["Duración del precio (meses)", "Permanencia (meses)", "Factura", "Válida hasta", "Disponible", "Comentario", "Recomendada"]
 VAR = ["Precio variable"]
+RARAS = ["Máximo anual (kWh)", "Descuento en potencia el primer año (%)"]
 MES = ["Oferta del mes", "Por qué es buena"]
 INT = ["Meses antes de avisar (interno)"]
 LUZ = ["Compañía", "Tarifa", "Tipo de precio", "Potencia P1 (€/kW día)", "Potencia P2 (€/kW día)", "Consumo P1 (€/kWh)", "Consumo P2 (€/kWh)", "Consumo P3 (€/kWh)"]
 LUZ6 = ["Compañía", "Tarifa", "Tipo de precio"] + [f"Potencia P{i} (€/kW día)" for i in P6] + [f"Consumo P{i} (€/kWh)" for i in P6]
 GAS = ["Compañía", "Tarifa", "Peaje", "Coste fijo (€/mes)", "Consumo (€/kWh)"]
 HOJAS = {
-    "Luz hogar": LUZ + VAR + FIN + MES + INT,
-    "Gas hogar": GAS + VAR + FIN + MES + INT,
-    "Luz negocio 2.0TD": LUZ + VAR + FIN + MES[1:] + INT,
-    "Luz negocio 3.0TD": LUZ6 + VAR + FIN + MES[1:] + INT,
-    "Luz negocio 6.1TD": LUZ6 + VAR + FIN + MES[1:] + INT,
-    "Gas negocio": GAS + VAR + FIN + MES[1:] + INT,
+    "Luz hogar": LUZ + VAR + FIN + MES + RARAS + INT,
+    "Gas hogar": GAS + VAR + FIN + MES + RARAS + INT,
+    "Luz negocio 2.0TD": LUZ + VAR + FIN + MES[1:] + RARAS + INT,
+    "Luz negocio 3.0TD": LUZ6 + VAR + FIN + MES[1:] + RARAS + INT,
+    "Luz negocio 6.1TD": LUZ6 + VAR + FIN + MES[1:] + RARAS + INT,
+    "Gas negocio": GAS + VAR + FIN + MES[1:] + RARAS + INT,
 }
 LISTAS = {"Peaje": [f"RL.{i}" for i in range(1, 6)], "Factura": ["Electrónica", "Papel", "Electrónica o papel"], "Recomendada": ["Sí"], "Oferta del mes": ["Sí"], "Disponible": ["Sí", "No"], "Precio variable": ["Sí", "No"]}
 AYUDA = {
@@ -31,13 +32,15 @@ AYUDA = {
     "Válida hasta": "Opcional. Con formato dd/mm/aaaa. Pasada esa fecha, la oferta deja de salir.",
     "Disponible": "Pon No cuando la compañía retire la oferta, y no borres la fila. Deja de ofrecerse, pero guardamos sus datos y sus meses. Vacía cuenta como Sí.",
     "Precio variable": "Pon Sí si el precio cambia cada mes según el mercado. Vacía cuenta como No.",
+    "Máximo anual": "Solo si la compañía pone un tope de consumo al año. A quien pase de él no se le ofrece.",
+    "Descuento en potencia el primer año": "Solo si el precio de potencia lleva un descuento que se acaba al año. La web lo avisa.",
     "Permanencia": "Escribe 0 si no hay.",
     "Recomendada": "Hasta 4 en total entre luz y gas de hogar, y hasta 2 en total entre todo lo de negocio. En gas, márcala en una sola fila de cada tarifa.",
     "Oferta del mes": "Solo una en todo el archivo. Es la del aviso de la web.",
     "Por qué es buena": "Una frase corta. Se ve en la web.",
     "Meses antes de avisar": "Dato interno, no se ve en la web. Meses que esperamos tras el contrato antes de avisar al cliente de otra oferta. Vacío: sin espera.",
 }
-LIMITES = {"Potencia": (0, .5), "Consumo": (.01, 1), "Duración del precio": (1, 120), "Permanencia": (0, 60), "Meses antes de avisar": (0, 36)}
+LIMITES = {"Máximo anual": (100, 5000000), "Descuento en potencia": (1, 100), "Potencia": (0, .5), "Consumo": (.01, 1), "Duración del precio": (1, 120), "Permanencia": (0, 60), "Meses antes de avisar": (0, 36)}
 VERDE, NOCHE, CLARO = "1FE082", "06402A", "E3FBEE"
 F = lambda **k: Font(name="Arial", **{"size": 11, **k})
 fino = Side(style="thin", color="CFE0D7")
