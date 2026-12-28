@@ -1,6 +1,6 @@
 // Seguimiento de clientes de hogar: quién ha pedido avisos, qué tarifa tiene y a quién le sale mejor una oferta nueva.
 // El servidor prepara los correos cuando cambian los precios. Salen cuando la persona da su visto bueno en el panel.
-import { anual, anualFactura, consumoValido, slug } from "./calculo.js";
+import { cabe, anual, anualFactura, consumoValido, slug } from "./calculo.js";
 import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, recogeBajas, sumaMeses } from "./correo.js";
 import { marcaSolicitud } from "./analisis.js";
 import { esc, fecha, pagina } from "./pagina.js";
@@ -65,7 +65,7 @@ export function mejora(c, t, hoy = hoyES()) {
   const antes = pagaAhora(suya);
   if (!antes) return { motivo: "Falta su tarifa o el total de su factura" };
   const ya = c.consentimiento.vistas || [];
-  const [mejor] = vigentes(t, c.energia, hoy).filter(o => (c.energia === "luz" || o.peaje === c.consumo.peaje) && !ya.includes(JSON.stringify(precio(o)))).map(o => ({ oferta: o, despues: anual(c.energia, c.consumo, o) })).sort((a, b) => a.despues - b.despues);
+  const [mejor] = vigentes(t, c.energia, hoy).filter(o => (c.energia === "luz" || o.peaje === c.consumo.peaje) && cabe(c.energia, c.consumo, o) && !ya.includes(JSON.stringify(precio(o)))).map(o => ({ oferta: o, despues: anual(c.energia, c.consumo, o) })).sort((a, b) => a.despues - b.despues);
   if (!mejor) return { motivo: "Sin ofertas nuevas desde que eligió" };
   const ahorro = antes - mejor.despues;
   if (ahorro < REGLAS.ahorroMinimo) return { motivo: "Ya tiene un buen precio", antes };
@@ -232,5 +232,5 @@ async function ejemplos(env, origen) {
     ["Pedro Ejemplo", "contratado", base, [...vigentes(t, "luz", hoy)].sort((a, b) => anual("luz", base, a) - anual("luz", base, b))[0], sumaMeses(hoy, -1), null],
   ];
   await env.DB.batch([env.DB.prepare("DELETE FROM avisos WHERE cliente LIKE 'ejemplo-%'"), env.DB.prepare("DELETE FROM clientes WHERE id LIKE 'ejemplo-%'"), ...l.map(([nombre, estado, consumo, tarifa, dia, perm], i) =>
-    env.DB.prepare("INSERT INTO clientes (id, modo, creado, estado, nombre, correo, telefono, energia, consumo, tarifa, contratada, permanencia, consentimiento, token) VALUES (?, 'prueba', ?, ?, ?, ?, '', 'luz', ?, ?, ?, ?, ?, ?)").bind(`ejemplo-${i + 1}`, Date.now(), estado, nombre, env.AVISO_PARA, JSON.stringify(consumo), tarifa && JSON.stringify(tarifa), dia, perm, JSON.stringify({ cuando: Date.now(), texto: TEXTO, version: VERSION, solicitud: "inventada" }), crypto.randomUUID().replaceAll("-", "")))]);
+    env.DB.prepare("INSERT INTO clientes (id, modo, creado, estado, nombre, correo, telefono, energia, consumo, tarifa, contratada, permanencia, consentimiento, token) VALUES (?, 'prueba', ?, ?, ?, ?, '', 'luz', ?, ?, ?, ?, ?, ?)").bind(`ejemplo-${i + 1}`, Date.now(), estado, nombre, env.AVISO_PARA, JSON.stringify(consumo), tarifa ? JSON.stringify(tarifa) : null, dia, perm, JSON.stringify({ cuando: Date.now(), texto: TEXTO, version: VERSION, solicitud: "inventada" }), crypto.randomUUID().replaceAll("-", "")))]);
 }

@@ -32,7 +32,7 @@ export function detalle(t) {
     ["Compañía", o.compania], ["Tarifa", o.tarifa], ["Para", `${t.energia === "luz" ? "Luz" : "Gas"}, ${t.ambito}${t.peaje ? ", " + t.peaje : ""}`],
     ...(t.energia === "luz" ? [["Potencia (€/kW día)", varios(o.potencia)], ["Consumo (€/kWh)", igual ? `${x(o.consumo[0])} a todas horas` : varios(o.consumo)]] : [["Coste fijo", `${nf(o.fijo, 2)} €/mes`], ["Consumo", `${x(o.consumo)} €/kWh`]]),
     ["Precio", o.variable ? `Variable, cambia cada mes. Precios de ${mesDe(o)}` : `Fijo ${o.duracion} meses`], ["Permanencia", o.permanencia ? `${o.permanencia} meses` : "Sin permanencia"],
-    ["Factura", o.factura], ...(o.hasta ? [["Disponible hasta", diaES(o.hasta)]] : []), ["Precios del día", diaES(t.dia)],
+    ["Factura", o.factura], ...(o.maximo ? [["Consumo máximo", `${nf(o.maximo, 0)} kWh al año`]] : []), ...(o.descuento ? [["Descuento en potencia", `${nf(o.descuento, 0)} %, solo el primer año`]] : []), ...(o.hasta ? [["Disponible hasta", diaES(o.hasta)]] : []), ["Precios del día", diaES(t.dia)],
     ["Ahorro estimado", ahorro === undefined ? "Sin comparar con su factura" : Math.abs(ahorro) < 1 ? "Pagaría casi lo mismo" : `${euros(Math.abs(ahorro))} ${ahorro > 0 ? "menos" : "más"} al año: de ${euros(t.anual.antes)} a ${euros(t.anual.despues)}${o.variable ? ", con los precios de ese mes" : ""}`],
   ];
 }

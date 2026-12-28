@@ -21,5 +21,8 @@ export function desglose(k, c, o) {
   const cs = [c.c1, c.c2, c.c3], kwh = cs.reduce((a, b) => a + b, 0), tres = o.consumo.length > 1, q = c.uno && tres ? REP.map(x => x * kwh) : cs;
   return partes("luz", (c.p1 * o.potencia[0] + c.p2 * o.potencia[1]) * c.dias, tres ? q.reduce((s, x, i) => s + x * o.consumo[i], 0) : kwh * o.consumo[0], c.dias, kwh);
 }
+// Algunas tarifas solo valen hasta un consumo máximo al año (o.maximo, en kWh)
+export const kwhAnual = (k, c) => (k === "gas" ? c.kwh : c.kw ? c.kwh.reduce((a, b) => a + b, 0) : c.c1 + c.c2 + c.c3) * 365 / c.dias;
+export const cabe = (k, c, o) => !o.maximo || kwhAnual(k, c) <= o.maximo;
 export const anual = (k, c, o) => desglose(k, c, o).tot * 365 / c.dias;
 export const slug = o => (o.compania + " " + o.tarifa).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
