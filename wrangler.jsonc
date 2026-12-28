@@ -33,10 +33,9 @@
     "ENVIO_CLIENTES": "no",
     "BREVO_LISTO": "si",
     "CORREO_CLIENTES": "hola@yosiahorro.com",
-    // Envío automático de contratos. CRM: vacío (apagado) o el nombre de un conector de servidor/crm.js.
-    // CRM_COMPANIAS: compañías cuyos contratos van al CRM, como están en tarifas.json y separadas por comas.
+    // Envío automático de contratos. Vacío: apagado. simulado: ensaya sin enviar nada. api: envía al CRM.
+    // Con "api" hacen falta el secreto CRM_CLAVE y la configuración de servidor/crm.js.
     "CRM": "",
-    "CRM_COMPANIAS": "",
     // Acceso al panel con Cloudflare Access. Sin estos dos datos, el panel no se abre.
     "ACCESO_EQUIPO": "yosiahorro",
     "ACCESO_AUD": "931f092329a3e5889e709a7d46ac81fd80607807507059af0f02c611f6e2bbd2"

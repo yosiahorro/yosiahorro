@@ -1,33 +1,25 @@
-// Envío automático de contratos al CRM de una compañía.
-// Regla principal: ante la duda no se repite. Un contrato duplicado es peor que uno que Pablo revisa a mano.
+// Envío automático de contratos al CRM. La configuración está en la tabla ajustes, clave "crm", y no en el repositorio:
+//   { "url": "https://…/api", "real": false, "tarifas": { "hogar|luz||naturgy-tranquila": { "retailer", "tariff", "access", "product" } } }
+// Cada tarifa de la web va con su equivalente exacto en el catálogo del CRM. Las que no están ahí no se envían.
+import { slug } from "./calculo.js";
+import { hoyES } from "./correo.js";
 import { esc, fecha } from "./pagina.js";
+import { enTexto } from "./tarifa.js";
 
-const ESPERA = 12e3, ATASCADO = 10 * 60e3, MAX_INTENTOS = 6;
+const ESPERA = 20e3, ATASCADO = 10 * 60e3, MAX_INTENTOS = 6;
+const MAX_DOCUMENTOS = 5, MAX_BASE64 = 9.5e6; // el CRM admite 5 adjuntos y 10 MB por petición
 
-// Lo que puede responder un conector cuando el contrato no entra:
-//   rechazo: el CRM no acepta los datos. No se repite.
-//   espera: es seguro que no se ha creado (CRM caído o saturado). Se repite solo.
-// Cualquier otro error, también quedarse sin respuesta, es una duda: lo mira Pablo.
+// rechazo: el CRM no acepta los datos. revisar: lo tiene que mirar Pablo. Cualquier otro error se repite solo:
+// el CRM reconoce cada contrato por su identificador, así que repetirlo nunca crea otro.
 export class FalloCrm extends Error { constructor(tipo, texto) { super(texto); this.tipo = tipo; } }
 
-// Cada CRM es un conector con dos funciones:
-//   comprueba(env, { iban, cups }, señal) -> { iban, cups }, con true, false o null si no lo sabe
-//   crea(env, contrato, señal) -> { referencia }
-// `entorno` dice qué solicitudes acepta. Las claves van en secretos de Cloudflare, nunca aquí.
-export const CONECTORES = {
-  // No envía nada a ningún sitio. Sirve para ensayar el recorrido entero con datos inventados.
-  simulado: {
-    entorno: () => "pruebas",
-    comprueba: async () => ({ iban: true, cups: true }),
-    crea: async (env, c) => ({ referencia: `SIMULADO-${c.ref.slice(0, 8)}` }),
-  },
-};
+const ajuste = async (env, clave) => JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = ?").bind(clave).first())?.valor ?? "null");
+const encendido = env => env.CRM === "simulado" || env.CRM === "api";
+export const configura = async env => encendido(env) ? await ajuste(env, "crm") : null;
 
-const conector = env => env.CRM && Object.hasOwn(CONECTORES, env.CRM) ? CONECTORES[env.CRM] : null;
-export const companias = env => conector(env) ? String(env.CRM_COMPANIAS || "").split(",").map(x => x.trim()).filter(Boolean) : [];
-export const vaAlCrm = (env, tarifa) => !!tarifa && companias(env).includes(tarifa.datos.compania);
-// Una solicitud de prueba nunca llega a un CRM de verdad, ni una de verdad a uno de pruebas
-const encaja = (env, modo) => conector(env).entorno(env) === (modo === "real" ? "real" : "pruebas");
+export const idTarifa = t => [t.ambito, t.energia, t.peaje || "", slug(t.datos)].join("|"); // igual que idDe() en web/app.js
+export const ofertas = async env => Object.keys((await configura(env))?.tarifas ?? {});
+export const vaAlCrm = async (env, tarifa) => !!tarifa && (await ofertas(env)).includes(idTarifa(tarifa));
 
 export function cupsValido(v) {
   const m = /^ES(\d{16})([A-Z]{2})(\d[FPRCXYZ])?$/.exec(v);
@@ -36,74 +28,149 @@ export function cupsValido(v) {
   return m[2] === L[Math.floor(n / 23)] + L[n % 23];
 }
 
-const conLimite = f => f(AbortSignal.timeout(ESPERA));
+function base64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+const EXTENSION = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf", "image/webp": "webp", "image/heic": "heic" };
 
-// Antes de enviar la solicitud. Si el CRM no contesta, no se frena a la persona: queda "sin comprobar".
-export async function comprueba(env, datos) {
-  try {
-    const r = await conLimite(s => conector(env).comprueba(env, datos, s));
-    return { iban: r?.iban ?? null, cups: r?.cups ?? null };
-  } catch (e) { console.error("crm: no comprueba", e.name); return { iban: null, cups: null }; }
+// Primero el DNI y después la factura. Lo que no cabe se queda fuera y se dice
+async function documentos(env, archivos) {
+  const orden = ["dni-delante", "dni-detras", "factura"], lista = [...archivos].sort((a, b) => orden.indexOf(a.campo) - orden.indexOf(b.campo));
+  const van = []; let peso = 0, fuera = 0;
+  for (const f of lista) {
+    const mide = Math.ceil(f.bytes / 3) * 4;
+    if (van.length >= MAX_DOCUMENTOS || peso + mide > MAX_BASE64) { fuera++; continue; }
+    const o = await env.ARCHIVOS.get(f.clave);
+    if (!o) throw new FalloCrm("revisar", "Falta un documento de la solicitud. No se ha enviado nada.");
+    peso += mide;
+    van.push({ doc_type: f.campo === "factura" ? "invoice" : "dni", filename: `${f.campo}-${van.length + 1}.${EXTENSION[f.tipo] || "bin"}`, content_base64: base64(new Uint8Array(await o.arrayBuffer())) });
+  }
+  return { van, fuera };
+}
+
+const tipoDoc = nif => /^[XYZ]/.test(nif) ? "nie" : "dni";
+export function contratoDe(s, cfg) {
+  const d = JSON.parse(s.datos), t = d.titular, x = d.suministro, eq = cfg.tarifas?.[idTarifa(d.tarifa)];
+  if (!eq?.retailer || !eq.tariff) throw new FalloCrm("revisar", "Esta tarifa no tiene equivalente en el catálogo del CRM. No se ha enviado nada.");
+  const empresa = t?.tipo === "sociedad", nombre = t ? t.nombre : d.nombre, nif = t ? t.nif : d.nif;
+  return {
+    external_id: s.id,
+    customer: {
+      customer_type: empresa ? "empresa" : t ? "autonomo" : "particular", name: nombre, nif, nif_kind: empresa ? "cif" : tipoDoc(nif), email: d.correo, phone: d.telefono,
+      ...(empresa ? { signer: { full_name: t.representante, document_number: d.firmanteNif, document_kind: tipoDoc(d.firmanteNif) } } : {}),
+    },
+    supply: {
+      ...(eq.product ? { product: eq.product } : {}), cups: x.cups, street_name: x.calle, street_number: x.numero, ...(x.piso ? { floor: x.piso } : {}),
+      postal_code: x.cp, city: x.municipio, province_code: x.cp.slice(0, 2), ...(eq.access || d.tarifa.peaje ? { access_tariff: eq.access || d.tarifa.peaje } : {}),
+    },
+    contract: { retailer: eq.retailer, tariff: eq.tariff, iban: d.iban, iban_holder_name: nombre, notes: `Precios que vio el cliente en la web:\n${enTexto({ ...d.tarifa, anual: undefined })}`.slice(0, 4000) },
+  };
+}
+
+async function llama(env, cfg, ruta, cuerpo) {
+  if (!env.CRM_CLAVE) throw new FalloCrm("revisar", "Falta guardar la clave del CRM en Cloudflare.");
+  if (!/^https:\/\//.test(cfg.url || "")) throw new FalloCrm("revisar", "Falta la dirección del CRM.");
+  const r = await fetch(cfg.url + ruta, { method: cuerpo ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(ESPERA), headers: { authorization: `Bearer ${env.CRM_CLAVE}`, accept: "application/json", ...(cuerpo ? { "content-type": "application/json" } : {}) }, body: cuerpo && JSON.stringify(cuerpo) });
+  if (r.status === 401) throw new FalloCrm("revisar", "El CRM no acepta la clave.");
+  if (r.status === 429 || r.status >= 500) throw new Error("El CRM no está disponible ahora mismo.");
+  return { estado: r.status, json: await r.json().catch(() => null) };
+}
+
+// Los mensajes del CRM no se copian: podrían repetir datos de la persona. Bastan el campo y el código
+const CAMPO = { "customer.nif": "DNI, NIE o CIF", "supply.cups": "CUPS", "contract.iban": "IBAN", "contract.retailer": "compañía", "contract.tariff": "tarifa", "customer.phone": "teléfono", "customer.email": "correo" };
+function motivoDe(errores) {
+  const l = (Array.isArray(errores) ? errores : []).map(e => {
+    const c = String(e?.field ?? "").replace(/[^\w.[\]]/g, "").slice(0, 50), n = CAMPO[c] || c || "sin detalle";
+    return e?.code === "conflict" ? `${n}: ya consta en el CRM, habla con tramitación` : `${n}: no válido`;
+  });
+  return l.length ? `${[...new Set(l)].join(". ")}.` : "El CRM no ha dicho por qué.";
+}
+
+// Con una solicitud de prueba, el CRM solo valida y no guarda nada
+async function crea(env, cfg, contrato, ensayo) {
+  if (env.CRM === "simulado") return;
+  const { estado, json } = await llama(env, cfg, `/v1/ingest/contracts${ensayo ? "?dry_run=true" : ""}`, contrato);
+  if (estado === 200 && ["ok", "duplicate"].includes(json?.status)) return;
+  if (json?.status === "rejected" || estado === 422) throw new FalloCrm("rechazo", motivoDe(json?.errors));
+  throw new FalloCrm("revisar", `El CRM ha contestado algo inesperado (${estado}).`);
 }
 
 export const encola = (env, id) => env.DB.prepare("INSERT INTO envios (solicitud, tocado) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(id, Date.now()).run();
-
-function contratoDe(env, s, archivos) {
-  const d = JSON.parse(s.datos), t = d.titular;
-  return {
-    ref: s.id, // el CRM debe guardarla: permite encontrar el contrato si se corta la conexión
-    oferta: { compania: d.tarifa.datos.compania, tarifa: d.tarifa.datos.tarifa, energia: d.tarifa.energia, peaje: d.tarifa.peaje, ambito: d.tarifa.ambito, precios: d.tarifa.datos },
-    titular: t ? { ...t } : { tipo: "particular", nombre: d.nombre, nif: d.nif },
-    correo: d.correo, telefono: d.telefono, iban: d.iban, suministro: d.suministro,
-    documentos: archivos.map(f => ({ campo: f.campo, nombre: f.nombre, tipo: f.tipo, lee: async () => (await env.ARCHIVOS.get(f.clave)).arrayBuffer() })),
-  };
-}
 
 // Devuelve el estado en que queda
 export async function envia(env, id) {
   // Solo uno se la queda, aunque coincidan la tarea de cada hora y el botón del panel
   const mio = await env.DB.prepare("UPDATE envios SET estado = 'enviando', intentos = intentos + 1, tocado = ? WHERE solicitud = ? AND estado = 'pendiente' RETURNING intentos").bind(Date.now(), id).first();
   if (!mio) return null;
-  const queda = async (estado, motivo = "", referencia = "") => {
-    await env.DB.prepare("UPDATE envios SET estado = ?, motivo = ?, referencia = ?, tocado = ? WHERE solicitud = ?").bind(estado, String(motivo).slice(0, 200), String(referencia).slice(0, 80), Date.now(), id).run();
+  const queda = async (estado, motivo = "") => {
+    await env.DB.prepare("UPDATE envios SET estado = ?, motivo = ?, tocado = ? WHERE solicitud = ?").bind(estado, motivo.slice(0, 300), Date.now(), id).run();
     return estado;
   };
-  let contrato;
   try {
-    const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ?").bind(id).first();
-    if (!conector(env)) return await queda("revisar", "El envío al CRM está apagado.");
-    if (!encaja(env, s.modo)) return await queda("revisar", s.modo === "real" ? "Es una solicitud real y el CRM está en pruebas." : "Es una solicitud de prueba y el CRM es el de verdad.");
-    const { results } = await env.DB.prepare("SELECT * FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(id).all();
-    contrato = contratoDe(env, s, results);
-  } catch (e) { console.error("crm: no se prepara", id, e.message); return queda("revisar", "No se ha podido preparar el contrato. No se ha enviado nada."); }
-  try {
-    const r = await conLimite(señal => conector(env).crea(env, contrato, señal));
-    return r?.referencia ? await queda("enviado", "", r.referencia) : await queda("revisar", "El CRM ha contestado sin número de contrato.");
+    const cfg = await configura(env);
+    if (!cfg) throw new FalloCrm("revisar", "El envío al CRM está apagado.");
+    const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ?").bind(id).first(), ensayo = s.modo !== "real";
+    // Los contratos de verdad necesitan permiso expreso en la configuración
+    if (!ensayo && (cfg.real !== true || env.CRM === "simulado")) throw new FalloCrm("revisar", "El CRM está en pruebas y no acepta contratos de verdad. No se ha enviado nada.");
+    const contrato = contratoDe(s, cfg), { results } = await env.DB.prepare("SELECT * FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(id).all();
+    const { van, fuera } = await documentos(env, results);
+    contrato.documents = van;
+    await crea(env, cfg, contrato, ensayo);
+    return await queda("enviado", [ensayo && "Ensayo: el CRM lo da por bueno y no ha guardado nada.", fuera && `No han cabido ${fuera} documentos: mándalos tú.`].filter(Boolean).join(" "));
   } catch (e) {
-    if (e.tipo === "rechazo") return queda("rechazado", e.message);
-    if (e.tipo === "espera") return mio.intentos < MAX_INTENTOS ? queda("pendiente", e.message) : queda("revisar", `${MAX_INTENTOS} intentos sin éxito. ${e.message}`);
-    console.error("crm: duda", id, e.name); // sin el mensaje: podría llevar datos de la persona
-    return queda("revisar", "El CRM no ha confirmado si el contrato ha entrado.");
+    if (e instanceof FalloCrm) return queda(e.tipo === "rechazo" ? "rechazado" : "revisar", e.message);
+    console.error("crm: se repetirá", id, e.name); // sin el mensaje: podría llevar datos de la persona
+    return mio.intentos < MAX_INTENTOS ? queda("pendiente", "El CRM no ha contestado bien.") : queda("revisar", `${MAX_INTENTOS} intentos sin respuesta del CRM.`);
   }
 }
 
-// Cada hora: repite los que esperan y saca de "enviando" los que se quedaron a medias. Avisa de los que necesitan a Pablo.
+// Cada hora: repite los que esperan y los que se cortaron a medias
 export async function reintenta(env, alerta, ahora = Date.now()) {
-  const { results: a } = await env.DB.prepare("UPDATE envios SET estado = 'revisar', motivo = 'El envío se cortó a medias.', tocado = ? WHERE estado = 'enviando' AND tocado < ? RETURNING solicitud").bind(ahora, ahora - ATASCADO).all();
-  const mal = a.map(x => x.solicitud);
-  const { results } = await env.DB.prepare("SELECT solicitud FROM envios WHERE estado = 'pendiente' AND tocado < ? ORDER BY tocado LIMIT 10").bind(ahora - ATASCADO).all();
+  if (!encendido(env)) return;
+  await env.DB.prepare("UPDATE envios SET estado = 'pendiente' WHERE estado = 'enviando' AND tocado < ?").bind(ahora - ATASCADO).run();
+  const { results } = await env.DB.prepare("SELECT solicitud FROM envios WHERE estado = 'pendiente' AND tocado < ? ORDER BY tocado LIMIT 5").bind(ahora - ATASCADO).all(), mal = [];
   for (const { solicitud } of results) if (["revisar", "rechazado"].includes(await envia(env, solicitud))) mal.push(solicitud);
   if (mal.length) await alerta(mal);
 }
 
+const SITUACION = { received: "Recibido", in_review: "En revisión", incident: "Incidencia", processing: "En trámite", active: "Activo", rejected: "Rechazado", cancelled: "Cancelado", completed: "Finalizado" };
+// Una vez al día, desde las 06:00 de Madrid: pregunta qué contratos han cambiado. Los domingos los repasa todos
+export async function sincroniza(env, alerta, ahora = Date.now()) {
+  const hoy = hoyES(ahora), hora = Number(new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", hourCycle: "h23" }).format(ahora));
+  if (env.CRM !== "api" || hora < 6) return;
+  const cfg = await configura(env), ultima = await ajuste(env, "crm:sincronizado");
+  if (cfg?.real !== true || ultima?.dia === hoy) return;
+  const base = !ultima || new Date(`${hoy}T12:00:00Z`).getUTCDay() === 0 ? "full=true" : `since=${encodeURIComponent(new Date(ultima.desde - 10 * 60e3).toISOString())}`;
+  const mal = []; let cursor = "";
+  for (let i = 0; i < 40; i++) {
+    const { estado, json } = await llama(env, cfg, `/v1/ingest/contracts/changes?${base}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`);
+    if (estado !== 200 || !Array.isArray(json?.contracts)) throw new Error(`cambios: ${estado}`);
+    for (const c of json.contracts) {
+      const s = SITUACION[c.status], accion = c.needs_action === true ? 1 : 0;
+      if (!s) continue;
+      const cambia = await env.DB.prepare("UPDATE envios SET situacion = ?1, accion = ?2 WHERE solicitud = ?3 AND (situacion <> ?1 OR accion <> ?2) RETURNING solicitud").bind(s, accion, String(c.external_id)).first();
+      if (cambia && (accion || c.status === "incident" || c.status === "rejected")) mal.push(cambia.solicitud);
+    }
+    if (!json.has_more) { cursor = ""; break; }
+    cursor = json.next_cursor;
+    if (!cursor) throw new Error("cambios: falta el cursor");
+  }
+  if (cursor) throw new Error("cambios: demasiadas páginas");
+  await env.DB.prepare("INSERT INTO ajustes (clave, valor) VALUES ('crm:sincronizado', ?) ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor").bind(JSON.stringify({ dia: hoy, desde: ahora })).run();
+  if (mal.length) await alerta(mal);
+}
+
 export const envioDe = (env, id) => env.DB.prepare("SELECT * FROM envios WHERE solicitud = ?").bind(id).first();
-export const TEXTO = { pendiente: "Esperando al CRM", enviando: "Enviando al CRM", enviado: "En el CRM", rechazado: "Rechazado por el CRM", revisar: "Revisar envío al CRM" };
+const TEXTO = { pendiente: "Esperando al CRM", enviando: "Enviando al CRM", enviado: "Enviado al CRM", rechazado: "Rechazado por el CRM", revisar: "Revisar envío al CRM" };
+export const textoEnvio = e => e.situacion ? `CRM: ${e.situacion}` : TEXTO[e.estado];
 
 export function panelEnvio(e) {
   if (!e) return "";
   const b = (accion, texto, c = "") => `<form method="post" action="/panel/${esc(e.solicitud)}/${accion}"><button class="${c}">${texto}</button></form>`;
   const mal = e.estado === "rechazado" || e.estado === "revisar";
-  return `<h2>Envío al CRM</h2><p${mal ? ' class="av"' : ""}><b>${TEXTO[e.estado]}.</b> ${esc(e.motivo)}</p><dl>${e.referencia ? `<dt>Número en el CRM</dt><dd>${esc(e.referencia)}</dd>` : ""}<dt>Último cambio</dt><dd>${fecha(e.tocado)}</dd><dt>Intentos</dt><dd>${e.intentos}</dd></dl>${mal ? `${e.estado === "revisar" ? "<p>Antes de enviarlo otra vez, mira en el CRM si ya está. Si está, no lo repitas.</p>" : ""}${b("crm-repetir", "Enviar otra vez")}${b("crm-dentro", "Ya está en el CRM", "g")}` : ""}`;
+  return `<h2>Envío al CRM</h2><p${mal || e.accion ? ' class="av"' : ""}><b>${TEXTO[e.estado]}.</b> ${esc(e.motivo)}${e.accion ? " El CRM pide corregir algo." : ""}</p><dl>${e.situacion ? `<dt>Cómo va</dt><dd>${esc(e.situacion)}</dd>` : ""}<dt>Identificador</dt><dd>${esc(e.solicitud)}</dd><dt>Último envío</dt><dd>${fecha(e.tocado)}</dd><dt>Intentos</dt><dd>${e.intentos}</dd></dl>${mal ? b("crm-repetir", "Enviar otra vez") + b("crm-dentro", "Ya lo he metido yo", "g") : ""}`;
 }
 
 export async function accionEnvio(env, id, accion) {

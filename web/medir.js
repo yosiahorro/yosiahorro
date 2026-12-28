@@ -42,7 +42,7 @@
   const ambito = () => $("q-neg").checked ? "negocio" : "hogar", energia = () => $("t-gas").checked ? "gas" : ambito() === "negocio" && $("acc").value === "3" ? "luz3" : "luz";
   const PASO = {
     f: [["potencia", /^(p[12]|kw\d)$/], ["fijo", /^gf$/], ["consumo", /^(c[123]|kh\d|gc)$/], ["dias", /^(dl_|d3_|gd)$/], ["total", /^(tl|t3_|gt)$/], ["otros", /^(exc|rea|alq)$/]],
-    fc: [["oferta", /^eof$/], ["empresa", /^(tsoc|taut|tnom|tnif|trep)$/], ["dni", /^d[12]$/], ["factura", /^d3$/], ["contacto", /^(correo|movil)$/], ["iban", /^iban$/], ["suministro", /^(cnom|cnif|cups|cdir|ccp|cmun)$/], ["firma", /^(fnom|firma)$/], ["aceptar", /^priv$/]],
+    fc: [["oferta", /^eof$/], ["empresa", /^(tsoc|taut|tnom|tnif|trep)$/], ["dni", /^d[12]$/], ["factura", /^d3$/], ["contacto", /^(correo|movil)$/], ["iban", /^iban$/], ["suministro", /^(cnom|cnif|cups|cdir|cnum|cpis|ccp|cmun)$/], ["firma", /^(fnom|firma)$/], ["aceptar", /^priv$/]],
     ft: [["oferta", /^eof$/], ["nombre", /^nombre$/], ["telefono", /^tel$/], ["correo", /^correo2$/], ["aceptar", /^(llam|priv2)$/]],
     fp: [["nombre", /^pne$/], ["telefono", /^pte$/], ["factura", /^pfa$/], ["aceptar", /^pco$/]],
   }, NOMBRE = { fc: "contrato", ft: "llamada", fp: "estudio" };
