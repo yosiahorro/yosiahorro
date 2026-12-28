@@ -43,3 +43,24 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 ## Ofertas de ejemplo
 
 `web/ejemplos.json` rellena la oferta del mes y las destacadas cuando no hay ninguna de verdad. Salen con la etiqueta "Ejemplo", no se comparan ni se contratan, y no llegan al servidor. No están en el repositorio. Para quitarlas todas, borrar `ejemplos.json`, `oferta-ejemplo.mp4` y `oferta-ejemplo.jpg` de la carpeta web y publicar. Hay que hacerlo antes de abrir la web.
+
+## Envío automático al CRM
+
+`servidor/crm.js`. Encendido en modo ensayo desde el 28-12-2026. Con `CRM` vacío se apaga; `simulado` ensaya sin salir de aquí y `api` envía. La clave es el secreto `CRM_CLAVE`. La dirección y las equivalencias entre las tarifas de la web y las del CRM están en D1, tabla `ajustes`, clave `crm`, con copia en `privado/crm/`. No van en el repositorio.
+
+- Antes de publicar esta versión, aplicar en D1 la migración 0006, aunque el CRM siga apagado: borrar solicitudes usa la tabla `envios`.
+- Solo van al CRM las tarifas con equivalente. En esas, el formulario pide además titular, DNI, CUPS y dirección, y en luz 2.0TD si la potencia pasa de 10 kW: con `mas10`, la equivalencia lleva la tarifa que toca por encima de esa potencia. Si el Excel del mes cambia el nombre de una tarifa, hay que actualizar su equivalencia.
+- Una solicitud de prueba siempre va en modo ensayo (`dry_run`): el CRM valida y no guarda. Las de verdad exigen además `"real": true` en la configuración.
+- Repetir un envío es seguro: el CRM lo reconoce por su identificador. Si no contesta, se repite cada hora hasta 6 veces.
+- Una vez al día, desde las 06:00, se consulta cómo va cada contrato y se enseña en el panel.
+- Probar: `npm run probar`.
+
+## Facturas (/panel/facturas)
+
+`servidor/facturas.js` y `web/panel/factura*.js`. Migraciones 0007 y 0008. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
+
+- Al emitir se da el número siguiente y se guardan los datos y el PDF. Cada año empieza en el 1: `2027-001`. Las de 2026 van sin año y siguen desde `inicial`, en `factura:emisor`.
+- Histórico y botón "Editar": si la factura no se ha enviado, se corrige la misma y la versión anterior queda en `facturas_versiones` (migración 0008). Si ya se envió, sale una rectificativa (serie R), con los importes corregidos y la diferencia. La base de datos impide borrar facturas o cambiarlas sin guardar la anterior. No emitir pruebas en la base real: usar `npm run probar`.
+- Las cuentas y el dibujo están en `web/panel/factura.js`, que usan la vista previa y el servidor. `factura-piezas.js` lleva los anchos de la letra y el logotipo en trazos.
+- Las facturas no se borran solas: hay que conservarlas.
+- Válido hasta el 5-10-2028. Desde el 6-10-2028 un programa de facturación tiene que cumplir el reglamento VERI*FACTU (RDL 43/2026) y las facturas entre empresas y autónomos tienen que ser electrónicas (RD 238/2026).
