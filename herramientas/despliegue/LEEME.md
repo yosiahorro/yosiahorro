@@ -57,10 +57,11 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 ## Facturas (/panel/facturas)
 
-`servidor/facturas.js` y `web/panel/factura*.js`. Migraciones 0007 y 0008. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
+`servidor/facturas.js` y `web/panel/factura*.js`. Migraciones 0007, 0008 y 0009. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
 
 - Al emitir se da el número siguiente y se guardan los datos y el PDF. Cada año empieza en el 1: `2027-001`. Las de 2026 van sin año y siguen desde `inicial`, en `factura:emisor`.
 - Histórico y botón "Editar": si la factura no se ha enviado, se corrige la misma y la versión anterior queda en `facturas_versiones` (migración 0008). Si ya se envió, sale una rectificativa (serie R), con los importes corregidos y la diferencia. La base de datos impide borrar facturas o cambiarlas sin guardar la anterior. No emitir pruebas en la base real: usar `npm run probar`.
+- Botón "Enviar": manda el PDF por Brevo desde facturacion@yosiahorro.com, con copia a esa dirección, y lo apunta en `facturas_envios` (migración 0009). Lo pulsa siempre una persona, así que no depende de `MODO` ni de `ENVIO_CLIENTES`; sí de `BREVO_LISTO` y `BREVO_CLAVE`. Una factura enviada ya no se cambia: "Editar" saca la rectificativa. Un envío "dudosa" es que Brevo no contestó: mirar si llegó la copia. No probar con correos de clientes.
 - Las cuentas y el dibujo están en `web/panel/factura.js`, que usan la vista previa y el servidor. `factura-piezas.js` lleva los anchos de la letra y el logotipo en trazos.
 - Las facturas no se borran solas: hay que conservarlas.
 - Válido hasta el 5-10-2028. Desde el 6-10-2028 un programa de facturación tiene que cumplir el reglamento VERI*FACTU (RDL 43/2026) y las facturas entre empresas y autónomos tienen que ser electrónicas (RD 238/2026).
