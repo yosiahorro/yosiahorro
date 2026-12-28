@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Facturas</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/letras/letras.css">
+<style>
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;font:16px/1.5 Figtree,sans-serif;color:#052a1b;background:#fff}
+header{background:#1fe082;padding:18px max(3vw,16px);display:flex;flex-wrap:wrap;gap:4px 26px;align-items:baseline;font:700 24px Gabarito,sans-serif}header a{color:inherit;text-decoration:none}
+nav{display:flex;flex-wrap:wrap;gap:0 20px;font:600 16px Figtree,sans-serif}nav a{text-decoration:underline;text-underline-offset:4px;padding:8px 0}
+h1,h2{font-family:Gabarito,sans-serif;line-height:1.1;margin:0}h1{font-size:34px}h2{font-size:23px;margin:34px 0 14px}p{margin:0}
+main{max-width:1380px;margin:auto;padding:28px max(3vw,16px) 60px;display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:0 56px;align-items:start}
+.intro{color:#4a6458;margin-top:8px}.s{font-size:14px;color:#4a6458}
+.g{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;align-items:end}.g>*{grid-column:span 3}.g>.t{grid-column:span 2}.g>.w{grid-column:1/-1}
+label{display:block;font-weight:600;font-size:15px}label .s{font-weight:400}
+input:not([type=checkbox],[type=radio],[type=file]),select,textarea{display:block;width:100%;min-height:46px;font:inherit;font-weight:400;color:inherit;background:#fff;border:1.5px solid #789186;border-radius:9px;padding:8px 11px;margin-top:4px}textarea{resize:vertical}
+[aria-invalid=true]{border-color:#b3261e!important}.err{color:#b3261e;font-weight:600;margin-top:14px}
+details{margin-top:14px;border:1.5px solid #cfe0d7;border-radius:12px;padding:0 16px}summary{font-weight:700;padding:12px 0;cursor:pointer}details[open]{padding-bottom:18px}
+button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;border-radius:10px;border:1.5px solid #06402a;background:#fff;color:#06402a;cursor:pointer}button.p{background:#06402a;color:#fff}button:disabled{opacity:.4;cursor:default}
+:focus-visible,label:has(:focus-visible)>span,.lb:has(:focus-visible){outline:3px solid #087a45;outline-offset:2px}
+button:disabled{cursor:default}.nota{background:#e3fbee;border-radius:12px;padding:12px 16px;margin-top:16px}.ok{color:#087a45;font-weight:600;margin-top:14px}
+.acc{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}.peq{min-height:44px;padding:6px 13px;font-size:15px}.rojo{color:#b3261e;border-color:#b3261e}
+.ln{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px 10px;border-top:1px solid #cfe0d7;padding:12px 0}.ln label{font-size:14px}.ln .d{grid-column:1/-1}.ln .ci{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:10px}.ln .x{align-self:end;min-height:46px;padding:0;font-size:20px}.ln .imp input{text-align:right}
+.cu{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin-top:16px;font-variant-numeric:tabular-nums}.cu dt,.cu dd{margin:0}.cu dd{text-align:right}.cu .to{font:700 23px/1.4 Gabarito,sans-serif}
+.lista{list-style:none;margin:0;padding:0}.lista li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid #cfe0d7;padding:12px 0}.lista li>span{flex:1 1 170px;line-height:1.35;overflow-wrap:anywhere}.lista small{display:block;color:#4a6458;font-size:14px}.lista b.i{white-space:nowrap}
+.dl{display:inline-grid;place-items:center;font:700 15px Figtree,sans-serif;min-height:44px;padding:6px 14px;border-radius:10px;background:#06402a;color:#fff;text-decoration:none}
+.ver{position:sticky;top:16px;background:#eef3f0;border-radius:18px;padding:18px}#hoja{display:grid;gap:16px}#hoja svg{display:block;width:100%;height:auto;background:#fff;border-radius:4px;box-shadow:0 8px 30px #052a1b2e}
+.conf{border:2px solid #06402a;border-radius:12px;padding:16px;margin-top:18px}.conf .acc{margin-top:12px}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}.ver{position:static;margin-top:34px}}
+</style></head><body>
+<header><a href="/panel">YoSíAhorro</a><nav><a href="/panel">Solicitudes</a><a href="/panel/clientes">Clientes</a><a href="/panel/avisos">Avisos</a><a href="/panel/estudio">Estudios</a><a href="/panel/facturas" aria-current="page">Facturas</a><a href="/panel/analisis">Análisis</a></nav></header>
+<main>
+<div>
+<h1>Facturas</h1><p class="intro">Rellena los datos, comprueba la vista previa y emite. El número se pone solo.</p>
+<p class="err" id="carga" role="alert" hidden></p>
+
+<details id="mios"><summary>Tus datos y tu numeración</summary><form id="fe" class="g" novalidate autocomplete="off">
+<label class="w">Nombre completo<input id="e_nombre" maxlength="120"></label><label>NIF<input id="e_nif" maxlength="12"></label><label>Correo<input id="e_correo" type="email" maxlength="200"></label>
+<label class="w">Dirección<textarea id="e_direccion" rows="3" maxlength="240"></textarea></label><label class="w">IBAN donde cobras<input id="e_iban" maxlength="40"></label>
+<label id="b_ini">Próxima factura<input id="e_inicial" inputmode="numeric" maxlength="5"></label><label id="b_inir">Próxima rectificativa<input id="e_inicialR" inputmode="numeric" maxlength="5"></label>
+<p class="w s">El número de la próxima solo se puede cambiar antes de emitir la primera desde aquí. Después sigue solo.</p>
+<p class="w"><button>Guardar mis datos</button></p></form><p id="me" role="status"></p></details>
+
+<form id="f" novalidate autocomplete="off">
+<h2 id="tit" style="margin-top:30px">Factura nueva</h2>
+<div id="brec" hidden><p class="nota" id="trec"></p><div class="g" style="margin-top:14px">
+<div class="w g" id="fuera"><label>Número de la factura mala<input id="r_numero" maxlength="30"></label><label>Su fecha<input id="r_fecha" type="date"></label><label class="t">Subtotal (€)<input id="r_base" inputmode="decimal"></label><label class="t">IVA (€)<input id="r_iva" inputmode="decimal"></label><label class="t">IRPF (€)<input id="r_irpf" inputmode="decimal"></label></div>
+<label class="w">Motivo de la rectificación<input id="r_motivo" maxlength="240" placeholder="Por ejemplo: importe equivocado en una línea"></label></div></div>
+
+<div class="g" style="margin-top:14px"><label class="w">Cliente<select id="cli"></select></label></div>
+<div class="g" id="bcli" style="margin-top:14px"><label class="w">Nombre o razón social<input id="c_nombre" maxlength="120"></label><label>NIF<input id="c_nif" maxlength="12"></label><p class="acc" style="margin:0"><button type="button" class="peq" id="cguarda">Guardar cliente</button><button type="button" class="peq rojo" id="cborra">Quitar</button></p><label class="w">Dirección<textarea id="c_direccion" rows="2" maxlength="240"></textarea></label></div>
+<div class="g" style="margin-top:14px"><label class="w">Concepto general<input id="concepto" maxlength="160"></label><label>Fecha<input id="fecha" type="date"></label><label>Retención de IRPF<select id="irpf"><option value="15">15 %</option><option value="7">7 % (autónomo nuevo)</option><option value="0">Sin retención</option></select></label></div>
+
+<h2>Líneas</h2><p class="s" style="margin-bottom:12px">Para descontar algo, pon el importe con un menos delante. El CUPS es opcional y se comprueba solo.</p>
+<div id="lineas"></div><button type="button" class="peq" id="mas">Añadir línea</button>
+<dl class="cu"><dt>Subtotal</dt><dd id="t_base"></dd><dt>IVA 21 %</dt><dd id="t_iva"></dd><dt>IRPF</dt><dd id="t_irpf"></dd><dt class="to">Total</dt><dd class="to" id="t_total"></dd></dl>
+<p id="m" role="alert"></p>
+<div class="acc" id="botones"><button type="button" class="p" id="emitir">Emitir factura</button><button type="button" id="borrador">Guardar borrador</button><button type="button" id="vaciar">Empezar otra</button></div>
+<div class="conf" id="conf" hidden><p id="tconf"></p><div class="acc"><button type="button" class="p" id="si">Sí, emitir</button><button type="button" id="no">Volver</button></div></div>
+</form>
+
+<section id="sb" hidden><h2>Borradores</h2><ul class="lista" id="lb"></ul></section>
+<section><h2>Facturas emitidas</h2><ul class="lista" id="lf"></ul><p class="s" id="nf">Todavía no hay ninguna.</p>
+<p style="margin-top:14px"><button type="button" class="peq" id="rfuera">Rectificar una factura hecha fuera de aquí</button></p></section>
+</div>
+<section class="ver" aria-label="Vista previa"><div id="hoja"></div></section>
+</main><script type="module" src="/panel/facturas.js"></script></body></html>

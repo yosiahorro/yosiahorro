@@ -50,3 +50,12 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - Repetir un envío es seguro: el CRM lo reconoce por su identificador. Si no contesta, se repite cada hora hasta 6 veces.
 - Una vez al día, desde las 06:00, se consulta cómo va cada contrato y se enseña en el panel.
 - Probar: `npm run probar`.
+
+## Facturas (/panel/facturas)
+
+`servidor/facturas.js` y `web/panel/factura*.js`. Migración 0007. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
+
+- Al emitir se da el número siguiente y se guardan los datos y el PDF. La base de datos impide cambiar o borrar una factura emitida: se corrige con una rectificativa (serie R), que enseña los importes corregidos y la diferencia. No emitir facturas de prueba en la base real: para probar, `npm run probar` o un borrador.
+- Las cuentas y el dibujo están en `web/panel/factura.js`, que usan la vista previa y el servidor. `factura-piezas.js` lleva los anchos de la letra y el logotipo en trazos.
+- Las facturas no se borran solas: hay que conservarlas.
+- Válido hasta el 5-10-2028. Desde el 6-10-2028 un programa de facturación tiene que cumplir el reglamento VERI*FACTU (RDL 43/2026) y las facturas entre empresas y autónomos tienen que ser electrónicas (RD 238/2026).
