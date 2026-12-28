@@ -45,7 +45,7 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 `servidor/crm.js`. Encendido en modo ensayo desde el 28-12-2026. Con `CRM` vacío se apaga; `simulado` ensaya sin salir de aquí y `api` envía. La clave es el secreto `CRM_CLAVE`. La dirección y las equivalencias entre las tarifas de la web y las del CRM están en D1, tabla `ajustes`, clave `crm`, con copia en `privado/crm/`. No van en el repositorio.
 
 - Antes de publicar esta versión, aplicar en D1 la migración 0006, aunque el CRM siga apagado: borrar solicitudes usa la tabla `envios`.
-- Solo van al CRM las tarifas con equivalente. En esas, el formulario pide además titular, DNI, CUPS y dirección. Si el Excel del mes cambia el nombre de una tarifa, hay que actualizar su equivalencia.
+- Solo van al CRM las tarifas con equivalente. En esas, el formulario pide además titular, DNI, CUPS y dirección, y en luz 2.0TD si la potencia pasa de 10 kW: con `mas10`, la equivalencia lleva la tarifa que toca por encima de esa potencia. Si el Excel del mes cambia el nombre de una tarifa, hay que actualizar su equivalencia.
 - Una solicitud de prueba siempre va en modo ensayo (`dry_run`): el CRM valida y no guarda. Las de verdad exigen además `"real": true` en la configuración.
 - Repetir un envío es seguro: el CRM lo reconoce por su identificador. Si no contesta, se repite cada hora hasta 6 veces.
 - Una vez al día, desde las 06:00, se consulta cómo va cada contrato y se enseña en el panel.

@@ -1,5 +1,6 @@
 // Envío automático de contratos al CRM. La configuración está en la tabla ajustes, clave "crm", y no en el repositorio:
 //   { "url": "https://…/api", "real": false, "tarifas": { "hogar|luz||naturgy-tranquila": { "retailer", "tariff", "access" } } }
+// En luz 2.0TD el catálogo puede tener una tarifa hasta 10 kW ("tariff") y otra para más de 10 kW ("mas10").
 // Cada tarifa de la web va con su equivalente exacto en el catálogo del CRM. Las que no están ahí no se envían.
 import { slug } from "./calculo.js";
 import { hoyES } from "./correo.js";
@@ -20,6 +21,9 @@ export const configura = async env => encendido(env) ? await ajuste(env, "crm") 
 export const idTarifa = t => [t.ambito, t.energia, t.peaje || "", slug(t.datos)].join("|"); // igual que idDe() en web/app.js
 export const ofertas = async env => Object.keys((await configura(env))?.tarifas ?? {});
 export const vaAlCrm = async (env, tarifa) => !!tarifa && (await ofertas(env)).includes(idTarifa(tarifa));
+
+// En 2.0TD el formulario pregunta si se pasa de 10 kW. Igual que conPot() en web/app.js
+export const pidePotencia = t => t.energia === "luz" && ["", "2.0TD"].includes(t.peaje || "");
 
 export function cupsValido(v) {
   const m = /^ES(\d{16})([A-Z]{2})(\d[FPRCXYZ])?$/.exec(v);
@@ -54,6 +58,7 @@ const tipoDoc = nif => /^[XYZ]/.test(nif) ? "nie" : "dni";
 export function contratoDe(s, cfg) {
   const d = JSON.parse(s.datos), t = d.titular, x = d.suministro, eq = cfg.tarifas?.[idTarifa(d.tarifa)];
   if (!eq?.retailer || !eq.tariff) throw new FalloCrm("revisar", "Esta tarifa no tiene equivalente en el catálogo del CRM. No se ha enviado nada.");
+  if (eq.mas10 && !["hasta10", "mas10"].includes(x.potencia)) throw new FalloCrm("revisar", "Falta saber si la potencia pasa de 10 kW. No se ha enviado nada.");
   const empresa = t?.tipo === "sociedad", nombre = t ? t.nombre : d.nombre, nif = t ? t.nif : d.nif;
   return {
     external_id: s.id,
@@ -65,7 +70,7 @@ export function contratoDe(s, cfg) {
       ...(d.tarifa.energia === "gas" ? { product: "gas" } : {}), cups: x.cups, street_name: x.calle, street_number: x.numero, ...(x.piso ? { floor: x.piso } : {}),
       postal_code: x.cp, city: x.municipio, province_code: x.cp.slice(0, 2), ...(eq.access || d.tarifa.peaje ? { access_tariff: eq.access || d.tarifa.peaje } : {}),
     },
-    contract: { retailer: eq.retailer, tariff: eq.tariff, iban: d.iban, iban_holder_name: nombre, notes: `Precios que vio el cliente en la web:\n${enTexto({ ...d.tarifa, anual: undefined })}`.slice(0, 4000) },
+    contract: { retailer: eq.retailer, tariff: x.potencia === "mas10" && eq.mas10 || eq.tariff, iban: d.iban, iban_holder_name: nombre, notes: `Precios que vio el cliente en la web:\n${enTexto({ ...d.tarifa, anual: undefined })}`.slice(0, 4000) },
   };
 }
 

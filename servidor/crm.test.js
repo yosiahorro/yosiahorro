@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, reintenta, sincroniza, vaAlCrm } from "./crm.js";
+import { paraCrm } from "./index.js";
 
 const CUPS = "ES0021000000000001RK", ID = "hogar|luz||prueba-uno", LUEGO = () => Date.now() + 9e6;
 const TARIFA = { ambito: "hogar", energia: "luz", peaje: "", dia: "2026-12-28", datos: { compania: "Prueba", tarifa: "Uno", potencia: [.1, .05], consumo: [.12], duracion: 12, permanencia: 0, factura: "Electrónica" } };
-const SUMINISTRO = { cups: CUPS, calle: "Calle Inventada", numero: "1", piso: "", cp: "33001", municipio: "Oviedo" };
+const SUMINISTRO = { cups: CUPS, calle: "Calle Inventada", numero: "1", piso: "", cp: "33001", municipio: "Oviedo", potencia: "hasta10" };
 const DATOS = { tarifa: TARIFA, nombre: "Ana Ejemplo Ruiz", nif: "12345678Z", correo: "a@example.com", telefono: "600000000", iban: "ES9121000418450200051332", suministro: SUMINISTRO };
 
 function base() {
@@ -54,6 +55,13 @@ test("real: solo con permiso en la configuración, y sin ensayo", async () => {
   let env = await monta({ modo: "real" }); assert.equal(await envia(env, "s1"), "revisar"); assert.equal(pedidos.length, 0);
   env = await monta({ modo: "real", real: true }); assert.equal(await envia(env, "s1"), "enviado");
   assert.equal(pedidos[0].url, "https://crm.example/api/v1/ingest/contracts");
+});
+test("2.0TD: tarifa distinta por encima de 10 kW, y sin ese dato no se envía", async () => {
+  const con = async potencia => { const env = await monta({ datos: { ...DATOS, suministro: { ...SUMINISTRO, potencia } } }); await env.DB.prepare("UPDATE ajustes SET valor = ? WHERE clave = 'crm'").bind(JSON.stringify({ url: "https://crm.example/api", tarifas: { [ID]: { retailer: "PRUEBA", tariff: "PLAN ≤10", mas10: "PLAN >10", access: "2.0TD" } } })).run(); return [await envia(env, "s1"), pedidos[0]?.cuerpo.contract.tariff]; };
+  assert.deepEqual(await con("hasta10"), ["enviado", "PLAN ≤10"]); assert.deepEqual(await con("mas10"), ["enviado", "PLAN >10"]); assert.deepEqual(await con(undefined), ["revisar", undefined]);
+  const e = { nombre: "Ana Ejemplo Ruiz", nif: "12345678Z", suministro: { ...SUMINISTRO, potencia: undefined } };
+  assert.throws(() => paraCrm(e, undefined, TARIFA), /potencia/); assert.ok(paraCrm(e, undefined, { ...TARIFA, energia: "gas", peaje: "RL.1" })); assert.ok(paraCrm(e, undefined, { ...TARIFA, ambito: "negocio", peaje: "3.0TD" }));
+  assert.equal(paraCrm({ ...e, suministro: SUMINISTRO }, undefined, TARIFA).suministro.potencia, "hasta10");
 });
 test("simulado: no llama a nadie", async () => { const env = await monta({ CRM: "simulado" }); assert.equal(await envia(env, "s1"), "enviado"); assert.equal(pedidos.length, 0); });
 test("sociedad: con firmante. Autónomo: sin él", async () => {

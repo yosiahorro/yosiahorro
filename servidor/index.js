@@ -6,7 +6,7 @@ import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelC
 import { anotaSolicitud, botones, caducaAnalisis, marcaNavegador, mide, panelAnalisis, resultadoDe, suelta, textoResultado, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
 import { informe } from "./informe.js";
-import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
+import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
 import { esc, fecha, pagina } from "./pagina.js";
 import { buscaTarifa, enHtml, enTexto, titulo } from "./tarifa.js";
 
@@ -59,7 +59,7 @@ export function titularValido(t) {
 }
 
 // Lo que pide un CRM y no viene escrito en los documentos: titular, CUPS y dirección del suministro
-export function paraCrm(e, titular) {
+export function paraCrm(e, titular, tarifa) {
   const txt = v => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "", r = {};
   if (titular?.tipo === "sociedad") {
     r.firmanteNif = txt(e.firmanteNif);
@@ -75,6 +75,10 @@ export function paraCrm(e, titular) {
   if (s.calle.length < 3 || s.calle.length > 150 || !s.numero || s.numero.length > 20 || s.piso.length > 20) throw new Fallo(400, "Revisa la dirección.");
   if (!/^(0[1-9]|[1-4]\d|5[0-2])\d{3}$/.test(s.cp)) throw new Fallo(400, "Revisa el código postal.");
   if (s.municipio.length < 2 || s.municipio.length > 80) throw new Fallo(400, "Revisa el municipio.");
+  if (tarifa && pidePotencia(tarifa)) {
+    if (!["hasta10", "mas10"].includes(e.suministro?.potencia)) throw new Fallo(400, "Elige tu potencia contratada.");
+    s.potencia = e.suministro.potencia;
+  }
   return r;
 }
 
@@ -110,7 +114,7 @@ function valida(e) {
 async function conTarifa(env, origen, e, d) {
   if (!e.elegida) return;
   const { tarifa, motivo } = buscaTarifa(await (await env.ASSETS.fetch(`${origen}/tarifas.json`)).json(), e.elegida);
-  if (tarifa) { d.tarifa = tarifa; if (e.tipo !== "negocio") d.oferta = titulo(tarifa); if (tarifa.ambito === "negocio") { delete d.avisos; if (e.tipo === "contrato") d.titular = titularValido(e.titular); } if (e.tipo === "contrato" && await vaAlCrm(env, tarifa)) Object.assign(d, paraCrm(e, d.titular), { texto: VERSION_TEXTO_CRM }); }
+  if (tarifa) { d.tarifa = tarifa; if (e.tipo !== "negocio") d.oferta = titulo(tarifa); if (tarifa.ambito === "negocio") { delete d.avisos; if (e.tipo === "contrato") d.titular = titularValido(e.titular); } if (e.tipo === "contrato" && await vaAlCrm(env, tarifa)) Object.assign(d, paraCrm(e, d.titular, tarifa), { texto: VERSION_TEXTO_CRM }); }
   else if (e.tipo !== "negocio") throw new Fallo(409, motivo === "cambio" ? "Los precios de esta oferta acaban de cambiar. Revisa los nuevos y vuelve a enviarlo." : "Esta oferta ya no está disponible. Elige otra de la lista. No se ha enviado nada.", "oferta");
 }
 
@@ -260,7 +264,7 @@ export async function panel(req, env, url) {
   if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer. En el análisis solo queda que hubo una solicitud, sin nada que la una a esta persona.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   let r = await resultadoDe(env, s.id); if (!r) { await anotaSolicitud(env, s); r = await resultadoDe(env, s.id); }
-  return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${d.titular ? fila("Titular", d.titular.tipo === "sociedad" ? "Sociedad" : "Autónomo") + fila(d.titular.tipo === "sociedad" ? "Razón social" : "Nombre", esc(d.titular.nombre)) + fila(d.titular.tipo === "sociedad" ? "CIF" : "NIF", esc(d.titular.nif)) + fila("Representante", esc(d.titular.representante)) + fila("DNI del representante", esc(d.firmanteNif)) : ""}${fila("Nombre", esc(d.nombre))}${fila("DNI o NIE", esc(d.nif))}${d.suministro ? fila("CUPS", esc(d.suministro.cups)) + fila("Dirección del suministro", esc(`${[d.suministro.calle, d.suministro.numero, d.suministro.piso].filter(Boolean).join(", ")}, ${d.suministro.cp} ${d.suministro.municipio}`)) : ""}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
+  return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${d.titular ? fila("Titular", d.titular.tipo === "sociedad" ? "Sociedad" : "Autónomo") + fila(d.titular.tipo === "sociedad" ? "Razón social" : "Nombre", esc(d.titular.nombre)) + fila(d.titular.tipo === "sociedad" ? "CIF" : "NIF", esc(d.titular.nif)) + fila("Representante", esc(d.titular.representante)) + fila("DNI del representante", esc(d.firmanteNif)) : ""}${fila("Nombre", esc(d.nombre))}${fila("DNI o NIE", esc(d.nif))}${d.suministro ? fila("CUPS", esc(d.suministro.cups)) + (d.suministro.potencia ? fila("Potencia contratada", d.suministro.potencia === "mas10" ? "Más de 10 kW" : "10 kW o menos") : "") + fila("Dirección del suministro", esc(`${[d.suministro.calle, d.suministro.numero, d.suministro.piso].filter(Boolean).join(", ")}, ${d.suministro.cp} ${d.suministro.municipio}`)) : ""}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
 ${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>${panelEnvio(await envioDe(env, s.id))}${d.tarifa ? enHtml(d.tarifa) : ""}
 <h2>¿En qué acabó?</h2>${botones(r, "solicitud")}${d.avisos ? `<p class="s">Pidió avisos: si contrata, guarda también su tarifa en <a href="/panel/clientes">Clientes</a>.</p>` : ""}
 <form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form><form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>`);
