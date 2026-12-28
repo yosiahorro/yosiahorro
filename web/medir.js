@@ -43,8 +43,8 @@
   const PASO = {
     f: [["potencia", /^(p[12]|kw\d)$/], ["fijo", /^gf$/], ["consumo", /^(c[123]|kh\d|gc)$/], ["dias", /^(dl_|d3_|gd)$/], ["total", /^(tl|t3_|gt)$/], ["otros", /^(exc|rea|alq)$/]],
     fc: [["oferta", /^eof$/], ["empresa", /^(tsoc|taut|tnom|tnif|trep)$/], ["dni", /^d[12]$/], ["factura", /^d3$/], ["contacto", /^(correo|movil)$/], ["iban", /^iban$/], ["suministro", /^(cnom|cnif|cups|cpot|cdir|cnum|cpis|ccp|cmun)$/], ["firma", /^(fnom|firma)$/], ["aceptar", /^priv$/]],
-    ft: [["oferta", /^eof$/], ["nombre", /^nombre$/], ["telefono", /^tel$/], ["correo", /^correo2$/], ["aceptar", /^(llam|priv2)$/]],
-    fp: [["nombre", /^pne$/], ["telefono", /^pte$/], ["factura", /^pfa$/], ["aceptar", /^pco$/]],
+    ft: [["oferta", /^eof$/], ["nombre", /^nombre$/], ["telefono", /^tel$/], ["postal", /^cpl$/], ["correo", /^correo2$/], ["aceptar", /^(llam|priv2)$/]],
+    fp: [["nombre", /^pne$/], ["telefono", /^pte$/], ["postal", /^pcp$/], ["factura", /^pfa$/], ["aceptar", /^pco$/]],
   }, NOMBRE = { fc: "contrato", ft: "llamada", fp: "estudio" };
   const pasoDe = (f, id) => PASO[f].find(([, r]) => r.test(id))?.[0];
   function empieza() { cuenta("empieza", "", ambito(), energia(), "1"); cuenta("campo", "empieza", ambito(), energia()); }

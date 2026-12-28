@@ -35,11 +35,12 @@ export const deQuien = (y, canal) => canal === y.id ? "" : canal ? y.todos.get(c
 
 // ---------- Pasar una solicitud o un cliente ----------
 const llano = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const coincide = (m, lugar) => !!lugar && llano(m.zona).split(/[,;/]| y /).map(x => x.trim()).filter(x => x.length > 2).some(z => llano(lugar).includes(z));
+// La zona admite localidades, provincias y códigos postales, enteros o solo el principio: "Gijón, 332"
+const coincide = (m, lugar) => !!lugar && llano(m.zona).split(/[,;/]| y /).map(x => x.trim()).filter(Boolean).some(z => /^\d{2,5}$/.test(z) ? lugar.cp.startsWith(z) : z.length > 2 && llano(lugar.texto).includes(z));
 const destinos = y => y.ids.filter(x => x !== y.id && y.activo(x)).map(x => y.todos.get(x));
 const ruta = (y, id) => { const l = y.cadena(id) || []; const i = l.findIndex(m => m.id === y.id); return (i < 0 ? l : l.slice(0, i)).reverse().map(m => m.nombre).join(" › "); };
 
-export async function cajaPase(env, y, tipo, x, lugar = "") {
+export async function cajaPase(env, y, tipo, x, lugar = null) {
   const { results } = await env.DB.prepare("SELECT * FROM pases WHERE ref = ? ORDER BY cuando DESC, rowid DESC LIMIT 10").bind(x.id).all();
   const quien = c => c === null ? (y.jefe ? "ti" : "la central") : c === y.id ? "ti" : y.ids.includes(c) ? y.todos.get(c).nombre : "otra persona";
   const l = destinos(y).filter(m => m.id !== x.canal).map(m => ({ m, bien: coincide(m, lugar) })).sort((a, b) => b.bien - a.bien || ruta(y, a.m.id).localeCompare(ruta(y, b.m.id), "es"));
@@ -80,7 +81,7 @@ const orden = (y, padre, nivel = 0) => [...y.todos.values()].filter(m => m.padre
 
 function ficha(y, m, padre, boton) {
   const prohibidos = m ? [m.id, ...y.bajo(m.id)] : [], op = [[y.id ?? "", "De ti"], ...orden(y, y.id).filter(x => x.m.estado !== "pedido" && !prohibidos.includes(x.m.id)).map(x => [x.m.id, `${"— ".repeat(x.nivel)}${x.m.nombre}`])];
-  return `<form class="campos" method="post"><label>Nombre<input name="nombre" maxlength="60" value="${esc(m?.nombre)}" required></label><label>Correo con el que entra<input type="email" name="correo" maxlength="200" value="${esc(m?.correo)}" required></label><label>Zona (opcional)<input name="zona" maxlength="120" value="${esc(m?.zona)}" placeholder="Gijón, Avilés"></label><label>Depende de<select name="padre">${op.map(([v, t]) => `<option value="${esc(v)}"${v === (padre ?? "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label><button>${boton}</button></form>`;
+  return `<form class="campos" method="post"><label>Nombre<input name="nombre" maxlength="60" value="${esc(m?.nombre)}" required></label><label>Correo con el que entra<input type="email" name="correo" maxlength="200" value="${esc(m?.correo)}" required></label><label>Zona (opcional)<input name="zona" maxlength="120" value="${esc(m?.zona)}" placeholder="Gijón, 332, 333"></label><label>Depende de<select name="padre">${op.map(([v, t]) => `<option value="${esc(v)}"${v === (padre ?? "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label><button>${boton}</button></form><p class="s">En la zona puedes poner localidades, provincias o el principio del código postal. Al pasar una solicitud, quien coincida sale el primero.</p>`;
 }
 function leeFicha(f, y, m) {
   const d = { nombre: limpio(f.get("nombre"), 60), correo: limpio(f.get("correo"), 200).toLowerCase(), zona: limpio(f.get("zona"), 120), padre: String(f.get("padre") || "") || null };
@@ -156,10 +157,10 @@ const quita = (env, m) => [...["solicitudes", "clientes", "comparativas", "resul
 async function inventa(env, y) {
   if ([...y.todos.values()].some(m => m.inventado)) return;
   const id = () => crypto.randomUUID(), norte = id(), l = [
-    [norte, null, "Canal Norte de ejemplo", "norte", "Asturias, Cantabria"], [id(), norte, "Lucía, comercial de ejemplo", "lucia", "Gijón, Avilés"], [id(), norte, "Mateo, comercial de ejemplo", "mateo", "Oviedo"],
+    [norte, null, "Canal Norte de ejemplo", "norte", "Asturias, Cantabria"], [id(), norte, "Lucía, comercial de ejemplo", "lucia", "Gijón, 332, 333"], [id(), norte, "Mateo, comercial de ejemplo", "mateo", "Oviedo, 330"],
     [id(), null, "Canal Centro de ejemplo", "centro", "Madrid"]];
   const s = [["contrato", { nombre: "Carmen Inventada Gijón", correo: "carmen@example.com", telefono: "600000001", nif: "12345678Z", iban: "ES9121000418450200051332", firmaNombre: "Carmen Inventada Gijón", oferta: "Oferta de ejemplo", suministro: { cups: "ES0021000000000001RK", calle: "Calle Inventada", numero: "1", piso: "", cp: "33201", municipio: "Gijón" } }],
-    ["llamada", { nombre: "Pepe Inventado", telefono: "600000002", oferta: "Oferta de ejemplo" }], ["negocio", { nombre: "Bar Inventado", telefono: "600000003", negocio: "Bar o restaurante", oferta: "Estudio con factura" }]];
+    ["llamada", { nombre: "Pepe Inventado", telefono: "600000002", cp: "33203", oferta: "Oferta de ejemplo" }], ["negocio", { nombre: "Bar Inventado", telefono: "600000003", cp: "28013", negocio: "Bar o restaurante", oferta: "Estudio con factura" }]];
   const ahora = Date.now();
   await env.DB.batch([...l.map(([i, padre, nombre, c, zona]) => env.DB.prepare("INSERT INTO miembros (id, padre, nombre, correo, zona, estado, inventado, creado) VALUES (?, ?, ?, ?, ?, 'activo', 1, ?)").bind(i, padre, nombre, `${c}@example.com`, zona, ahora)),
     ...s.map(([tipo, d]) => env.DB.prepare("INSERT INTO solicitudes (id, tipo, estado, modo, creada, avisada, token, datos) VALUES (?, ?, 'nueva', 'prueba', ?, 1, '', ?)").bind(id(), tipo, ahora, JSON.stringify({ ...d, texto: "ejemplo", inventada: true })))]);

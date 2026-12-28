@@ -56,7 +56,7 @@ test("nadie cambia lo que no es suyo", async () => {
   assert.equal((await pide(CANAL, `/panel/comparativas/${comp(3)}`, { method: "DELETE" })).estado, 404);
   assert.equal((await pide(CANAL, "/panel/logos/cia", { method: "PUT", datos: "data:image/png;base64,iVBORw0KGgoA" })).estado, 403);
   assert.equal(foto(), antes);
-  for (const r of ["/panel/facturas", "/panel/facturas/emisor", "/panel/facturas.js", "/panel/analisis"]) assert.equal((await pide(CANAL, r)).estado, 404, r);
+  for (const r of ["/panel/facturas", "/panel/facturas/emisor", "/panel/facturas/enviar", "/panel/facturas.js", "/panel/analisis"]) assert.equal((await pide(CANAL, r)).estado, 404, r);
   assert.equal((await pide(CANAL, "/panel", { galleta: `ys-como=${UUID(3)}` })).t.includes("Persona3"), false); // la galleta solo vale para el jefe
 });
 
@@ -117,6 +117,15 @@ test("ver el panel de otro, quitar a alguien y el equipo inventado", async () =>
   assert.equal(db.prepare("SELECT canal FROM solicitudes WHERE id = 'sol1'").get().canal, null); assert.equal(db.prepare("SELECT padre FROM miembros WHERE id = ?").get(UUID(2)).padre, null); assert.equal((await pide(CANAL, "/panel")).estado, 403);
   await pide(JEFE, "/panel/equipo/inventar", { method: "POST", datos: { x: "1" } }); assert.equal(db.prepare("SELECT count(*) n FROM miembros WHERE inventado = 1").get().n, 4); assert.equal(db.prepare("SELECT count(*) n FROM solicitudes").get().n, 7);
   await pide(JEFE, "/panel/equipo/quitar-inventados", { method: "POST", datos: { x: "1" } }); assert.equal(db.prepare("SELECT count(*) n FROM miembros").get().n, 2); assert.equal(db.prepare("SELECT count(*) n FROM solicitudes").get().n, 4);
+});
+
+test("el código postal de una llamada dice a quién le toca", async () => {
+  const { pide, db, env } = await monta(); env.LIMITE = { limit: async () => ({ success: true }) };
+  db.exec(`UPDATE miembros SET zona = '332, 333' WHERE id = '${UUID(3)}'`);
+  const manda = cp => pide(null, "/api/solicitudes", { method: "POST", datos: JSON.stringify({ tipo: "llamada", oferta: "X", nombre: "Ana", telefono: "600000009", cp, acepta: true }) });
+  assert.equal((await manda("99999")).estado, 400); const r = await manda("33203"); assert.equal(r.estado, 201, r.t);
+  const { id } = JSON.parse(r.t); db.prepare("UPDATE solicitudes SET estado = 'nueva' WHERE id = ?").run(id);
+  const { t } = await pide(JEFE, `/panel/${id}`); assert.match(t, /33203 Asturias/); assert.match(t, /Canal Dos \(332, 333\), es su zona/);
 });
 
 test("sin origen propio no se cambia nada", async () => { const { pide } = await monta(); assert.equal((await pide(JEFE, "/panel/equipo/inventar", { method: "POST", datos: { x: "1" }, origin: "https://malo.es" })).estado, 403); });
