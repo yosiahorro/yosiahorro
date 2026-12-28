@@ -3,6 +3,8 @@ import { centimos, cuentas, cupsBien, dibuja, enSvg, euros, fechaLarga, ibanClar
 
 const $ = id => document.getElementById(id), CONCEPTO = "Comisiones por contratos de luz y gas";
 let T = null, id = "", ed = null, ocupado = false, tocado = false; // ed: la factura del histórico que se está editando
+// El titular no hace más facturas en 2026: hasta entonces se preparan con fecha de 1 de enero y se guardan como borrador
+const propone = () => T.hoy < "2027" ? "2027-01-01" : T.hoy;
 const nuevoId = () => crypto.randomUUID();
 const el = (n, p = {}, ...h) => { const e = Object.assign(document.createElement(n), p); e.append(...h); return e; };
 const dice = (d, texto = "", bien = false) => { d.textContent = texto; d.className = texto ? bien ? "ok" : "err" : ""; };
@@ -22,7 +24,7 @@ function pon(d = {}, nuevo = nuevoId()) {
   $("emitir").textContent = ed ? "Guardar cambios" : "Emitir factura"; $("borrador").hidden = !!ed; $("vaciar").textContent = ed ? "Dejar de editar" : "Empezar de cero";
   const c = d.cliente?.nombre ? d.cliente : null, mismo = c && T.clientes.find(x => x.nif === c.nif && x.nombre === c.nombre && x.direccion === c.direccion);
   suelto = c && !mismo ? c : null; clientes(suelto ? "suelto" : mismo?.id);
-  $("concepto").value = d.concepto ?? CONCEPTO; $("fecha").value = d.fecha || T.hoy; $("irpf").value = String(d.irpf ?? 15);
+  $("concepto").value = d.concepto ?? CONCEPTO; $("fecha").value = d.fecha || propone(); $("irpf").value = String(d.irpf ?? 15);
   L = (d.lineas || []).filter(l => l.texto || l.importe).map(({ texto, cups, importe }) => ({ texto, cups, importe })); limpia(); lineas();
   dice($("m")); confirma(false); tocado = false; dibujaHoja();
 }
@@ -55,7 +57,7 @@ function dibujaHoja() {
   const d = lee(), ls = d.lineas.map(l => ({ ...l, importe: centimos(l.importe) ?? 0 })), c = cuentas(ls, d.irpf), nada = "…", E = T.emisor;
   $("t_base").textContent = euros(c.base); $("t_iva").textContent = euros(c.cuotaIva); $("t_irpf").textContent = euros(-c.cuotaIrpf || 0); $("t_total").textContent = euros(c.total);
   const f = d.fecha || T.hoy, n = ed ? ed.numero : sigue(f);
-  $("num").textContent = ed ? `Fecha: ${fechaLarga(f)}` : `Será la número ${n}, con fecha ${fechaLarga(f)}.${f < "2027" ? " A partir del 1 de enero, la cuenta empieza en la 2027-001." : ""}`;
+  $("num").textContent = ed ? `Fecha: ${fechaLarga(f)}` : `Será la número ${n}, con fecha ${fechaLarga(f)}.`;
   $("hoja").innerHTML = enSvg(dibuja({ emisor: { nombre: E?.nombre || nada, nif: E?.nif || nada, direccion: E?.direccion || nada, correo: E?.correo || "", iban: E?.iban || nada }, cliente: { nombre: d.cliente.nombre || nada, nif: d.cliente.nif || nada, direccion: d.cliente.direccion || nada },
     concepto: d.concepto, lineas: ls, irpf: d.irpf, ...c, fecha: f, numero: ed ? n : `${n} (borrador)`, ...ed?.datos.rectifica && { rectifica: ed.datos.rectifica } }));
 }
@@ -86,7 +88,7 @@ function listas() {
     el("a", { className: "dl", href: `/panel/facturas/pdf/${f.id}`, textContent: "PDF" }), boton("Copiar", () => { const { cliente, concepto, irpf, lineas } = enTexto(f.datos); abre({ cliente, concepto, irpf, lineas }); }),
     boton("Editar", () => editaFactura(f)))));
   $("lb").replaceChildren(...T.borradores.map(b => { const d = b.datos; return el("li", {}, el("span", {}, el("b", { textContent: d.cliente?.nombre || "Sin cliente" }), el("small", { textContent: `${euros(cuentas((d.lineas || []).map(l => ({ importe: centimos(l.importe) ?? 0 })), d.irpf || 0).total)}, guardado el ${new Date(b.guardado).toLocaleDateString("es-ES")}` })),
-    boton("Abrir", () => abre({ ...d, fecha: T.hoy }, b.id)), boton("Borrar", ev => dosVeces(ev.target, () => hace(async () => { await pide(`borradores/${b.id}`, "DELETE"); await carga(); })), "peq rojo")); }));
+    boton("Abrir", () => abre({ ...d, fecha: "" }, b.id)), boton("Borrar", ev => dosVeces(ev.target, () => hace(async () => { await pide(`borradores/${b.id}`, "DELETE"); await carga(); })), "peq rojo")); }));
 }
 function dosVeces(b, f) { if (b.dataset.si) return f(); const t = b.textContent; b.dataset.si = "1"; b.textContent = "¿Seguro?"; setTimeout(() => { delete b.dataset.si; b.textContent = t; }, 4000); }
 
@@ -111,7 +113,7 @@ $("vaciar").onclick = () => abre();
 $("borrador").onclick = () => pendiente() || hace(async () => { await pide(`borradores/${id}`, "PUT", lee()); tocado = false; await carga(); dice($("m"), "Borrador guardado.", true); });
 $("fe").onsubmit = e => { e.preventDefault(); hace(async () => { await pide("emisor", "PUT", Object.fromEntries(["nombre", "nif", "correo", "direccion", "iban"].map(k => [k, $(`e_${k}`).value]))); await carga(); abrePanel("fe", "cambiar", false); dibujaHoja(); dice($("me"), "Guardado. Vale para las próximas facturas.", true); }, $("me")); };
 const pendiente = () => N.some(k => $(`n_${k}`).value.trim()) && (dice($("ml"), edita >= 0 ? "Guarda o cancela el cambio de esta línea antes de seguir." : "Tienes una línea escrita sin añadir. Pulsa Añadir o vacíala."), $("n_texto").focus(), true);
-$("emitir").onclick = () => { if (pendiente()) return; const falta = !T.emisor ? "Antes guarda tus datos, arriba." : !cliente() ? "Añade un cliente, arriba." : !L.length ? "Añade al menos una línea." : ""; if (falta) return dice($("m"), falta); dice($("m"));
+$("emitir").onclick = () => { if (pendiente()) return; const falta = !T.emisor ? "Antes guarda tus datos, arriba." : !cliente() ? "Añade un cliente, arriba." : !L.length ? "Añade al menos una línea." : $("fecha").value > T.hoy ? `Podrás emitirla a partir del ${fechaLarga($("fecha").value)}. Mientras tanto, guárdala como borrador.` : ""; if (falta) return dice($("m"), falta); dice($("m"));
   if (ed) return preguntaEnvio();
   $("tconf").textContent = `Se emitirá la factura ${sigue($("fecha").value || T.hoy)}, por ${$("t_total").textContent}. Si luego ves un error, la puedes editar desde el histórico.`; confirma(true); $("si").focus(); };
 document.querySelectorAll(".no").forEach(b => b.onclick = () => confirma(false));
