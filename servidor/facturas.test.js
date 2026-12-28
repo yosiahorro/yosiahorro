@@ -6,14 +6,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { facturas } from "./facturas.js";
 import { centimos, cuentas, importe } from "../web/panel/factura.js";
 
-function entorno() {
+function entorno(inicial = 10) {
   const db = new DatabaseSync(":memory:"), dir = new URL("./migraciones/", import.meta.url);
   for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  db.prepare("INSERT INTO ajustes (clave, valor) VALUES ('factura:emisor', ?)").run(JSON.stringify({ inicial }));
   const orden = (sql, v = []) => ({ bind: (...x) => orden(sql, x), first: async () => db.prepare(sql).get(...v) ?? null, all: async () => ({ results: db.prepare(sql).all(...v) }), run: async () => db.prepare(sql).run(...v) });
   return { db, env: { DB: { prepare: s => orden(s), batch: async l => Promise.all(l.map(x => x.all())) } } };
 }
 const pide = async (env, ruta, method = "GET", d, origin = "https://x.es") => { const url = new URL(`https://x.es/panel/facturas/${ruta}`), r = await facturas(new Request(url, { method, headers: { origin }, body: d && JSON.stringify(d) }), env, url, url.pathname.split("/").slice(2)); return { estado: r.status, tipo: r.headers.get("content-type"), ...r.headers.get("content-type").includes("json") ? { j: await r.json() } : { b: Buffer.from(await r.arrayBuffer()).toString("latin1") } }; };
-const YO = { nombre: "Ana Ejemplo Muñiz", nif: "12345678Z", direccion: "Calle Inventada 1\n33001 Oviedo", correo: "a@example.com", iban: "ES91 2100 0418 4502 0005 1332", inicial: "10" };
+const YO = { nombre: "Ana Ejemplo Muñiz", nif: "12345678Z", direccion: "Calle Inventada 1\n33001 Oviedo", correo: "a@example.com", iban: "ES91 2100 0418 4502 0005 1332" };
 const CLIENTE = { nombre: "Prueba, S.L.", nif: "B12345674", direccion: "Calle Otra 2" };
 const F = (mas = {}) => ({ id: crypto.randomUUID(), cliente: CLIENTE, concepto: "Comisiones", fecha: "2026-01-15", irpf: 15, lineas: [{ texto: "Uno (a)", cups: "ES0021000000000001RK", importe: "1.261,60" }, { texto: "Descuento", cups: "", importe: "-15" }], ...mas });
 
@@ -24,7 +25,7 @@ test("importes y cuentas", () => {
   assert.deepEqual(cuentas([{ importe: -13700 }], 15), { base: -13700, cuotaIva: -2877, cuotaIrpf: -2055, total: -14522 });
 });
 test("numeración seguida, sin repetir ni cambiar", async () => {
-  const { env, db } = entorno();
+  const { env, db } = entorno(10);
   assert.equal((await pide(env, "emitir", "POST", F())).estado, 400); // sin datos propios
   assert.equal((await pide(env, "emisor", "PUT", { ...YO, iban: "ES11" })).estado, 400);
   assert.equal((await pide(env, "emisor", "PUT", YO)).estado, 200);
@@ -39,7 +40,7 @@ test("lo que no se puede emitir", async () => {
   const { env } = entorno(); await pide(env, "emisor", "PUT", YO); await pide(env, "emitir", "POST", F());
   for (const m of [{ fecha: "2026-01-14" }, { fecha: "2099-01-01" }, { fecha: "2026-02-31" }, { irpf: 12 }, { lineas: [] }, { lineas: [{ texto: "a", cups: "ES0021000000000001RR", importe: "1" }] }, { lineas: [{ texto: "a", importe: "x" }] }, { lineas: [{ texto: "a", importe: "-3" }] }, { cliente: { ...CLIENTE, nif: "B12345678" } }]) assert.equal((await pide(env, "emitir", "POST", F(m))).estado, 400, JSON.stringify(m));
   assert.equal((await pide(env, "emitir", "POST", F(), "https://malo.es")).estado, 403);
-  assert.equal((await pide(env, "datos")).j.siguiente.normal, "011");
+  assert.equal((await pide(env, "datos")).j.ultimos[""], 10);
 });
 test("rectificativas", async () => {
   const { env } = entorno(); await pide(env, "emisor", "PUT", YO);
@@ -47,7 +48,25 @@ test("rectificativas", async () => {
   const r = (await pide(env, "emitir", "POST", F({ rectifica: mal, lineas: nueva }))).j;
   assert.equal(r.numero, "R-001"); assert.equal(r.datos.rectifica.base, 124660); assert.equal(r.datos.total, 0);
   assert.equal((await pide(env, "emitir", "POST", F({ rectifica: mal }))).estado, 409);
-  const f = (await pide(env, "emitir", "POST", F({ rectifica: { fuera: true, motivo: "x", numero: "009", fecha: "2025-11-25", base: "137", cuotaIva: "28,77", cuotaIrpf: "-20,55" } }))).j;
-  assert.equal(f.numero, "R-002"); assert.equal(f.datos.rectifica.total, 14522);
-  assert.equal((await pide(env, "datos")).j.siguiente.normal, "011");
+  assert.deepEqual((await pide(env, "datos")).j.ultimos, { "": 10, R: 1 });
+  assert.equal((await pide(env, "corregir", "POST", F({ id: o.id, motivo: "x", lineas: nueva }))).estado, 409); // ya rectificada
+});
+test("corregir la misma, sin enviar", async () => {
+  const { env, db } = entorno(); await pide(env, "emisor", "PUT", YO);
+  const o = (await pide(env, "emitir", "POST", F())).j; await pide(env, "emitir", "POST", F({ fecha: "2026-01-20" })); const primero = (await pide(env, `pdf/${o.id}`)).b;
+  const c = importe => F({ id: o.id, motivo: "Precio", lineas: [{ texto: "Uno", cups: "", importe }] });
+  for (const imp of ["50", "60", "50"]) { const r = await pide(env, "corregir", "POST", c(imp)); assert.equal(r.estado, 200, r.j.error); assert.equal(r.j.numero, "010"); assert.equal(r.j.datos.base, imp * 100); }
+  await pide(env, "corregir", "POST", c("50")); // repetido: no crea otra versión
+  const v = (await pide(env, "datos")).j.facturas.find(x => x.id === o.id).versiones; assert.deepEqual(v.map(x => x.version), [1, 2, 3]);
+  assert.equal((await pide(env, `pdf/${o.id}/1`)).b, primero); assert.ok((await pide(env, `pdf/${o.id}`)).b.includes("50,00"));
+  for (const fecha of ["2026-01-21", "2025-12-31"].slice(0, 1)) assert.equal((await pide(env, "corregir", "POST", { ...c("70"), fecha })).estado, 400);
+  assert.equal((await pide(env, "corregir", "POST", { ...c("0") })).estado, 400);
+  assert.throws(() => db.exec("UPDATE facturas SET datos = '{}'"), /no se cambia/); assert.throws(() => db.exec("DELETE FROM facturas_versiones"), /no se borra/); assert.throws(() => db.exec("UPDATE facturas SET pdf = 'x'"), /no se cambia/);
+});
+test("cada año empieza en el 1", async t => {
+  const { env } = entorno(); await pide(env, "emisor", "PUT", YO); const e = async (fecha, mas) => (await pide(env, "emitir", "POST", F({ fecha, ...mas }))).j;
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2028-02-01T10:00Z") });
+  assert.equal((await e("2026-12-31")).numero, "010"); const a = await e("2027-01-01"); assert.equal(a.numero, "2027-001"); assert.equal((await e("2027-03-01")).numero, "2027-002");
+  assert.equal((await e("2027-04-01", { rectifica: { id: a.id, motivo: "x" } })).numero, "R2027-001"); assert.equal((await e("2028-01-05")).numero, "2028-001");
+  assert.match((await pide(env, "corregir", "POST", F({ id: (await e("2028-01-06")).id, motivo: "x", fecha: "2027-12-31" }))).j.error, /mismo año/);
 });

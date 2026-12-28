@@ -22,6 +22,8 @@ export function cuentas(lineas, irpf) {
   return { base, cuotaIva, cuotaIrpf, total: base + cuotaIva - cuotaIrpf };
 }
 export const numeroDe = (serie, n) => `${serie ? `${serie}-` : ""}${String(n).padStart(3, "0")}`;
+// Cada año empieza en el 1, y el año va en el número. Las de 2026 siguen la cuenta que llevaba el titular, sin año
+export const serieDe = (fecha, rectifica) => `${rectifica ? "R" : ""}${fecha < "2027" ? "" : fecha.slice(0, 4)}`;
 export const fechaLarga = f => { const [a, m, d] = f.split("-").map(Number); return `${d} de ${["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][m - 1]} de ${a}`; };
 export const ibanClaro = v => v.replace(/(.{4})(?=.)/g, "$1 ");
 

@@ -1,6 +1,6 @@
 // Facturas del titular, solo en el panel. Los datos de quien factura y de sus clientes están en D1, nunca en el repositorio.
-// Al emitir se da el número siguiente, se guarda una copia de todo y ya no se puede cambiar: se corrige con una rectificativa.
-import { centimos, cuentas, dibuja, enPdf, IRPF, numeroDe } from "../web/panel/factura.js";
+// Al emitir se da el número siguiente y se guarda una copia de todo. Si hay un error y aún no se ha enviado, se corrige la misma y queda la versión anterior; si ya se envió, sale una rectificativa.
+import { centimos, cuentas, dibuja, enPdf, IRPF, numeroDe, serieDe } from "../web/panel/factura.js";
 import { cupsValido } from "./crm.js";
 import { cifValido, ibanValido, nifValido } from "./index.js";
 
@@ -24,7 +24,6 @@ function persona(p, de) {
 export function emisorValido(e) {
   const r = { ...persona(e, "tuyo"), correo: txt(e?.correo, 200, "tu correo", { obliga: false }), iban: txt(e?.iban, 40, "tu IBAN").toUpperCase().replace(/ /g, "") };
   if (!ibanValido(r.iban)) throw new Dato("Tu IBAN no es correcto.");
-  for (const k of ["inicial", "inicialR"]) { r[k] = Number(e[k] ?? 1); if (!Number.isInteger(r[k]) || r[k] < 1 || r[k] > 99999) throw new Dato("Revisa el número de la próxima factura."); }
   return r;
 }
 
@@ -33,20 +32,20 @@ const pon = (env, clave, v) => env.DB.prepare("INSERT INTO ajustes (clave, valor
 const publica = f => { const d = JSON.parse(f.datos); return { id: f.id, serie: f.serie, numero: numeroDe(f.serie, f.numero), fecha: f.fecha, rectifica: f.rectifica, datos: d }; };
 
 async function todo(env) {
-  const [a, f, b] = await env.DB.batch([
+  const [a, f, b, v] = await env.DB.batch([
     env.DB.prepare("SELECT clave, valor FROM ajustes WHERE clave LIKE 'factura:%'"),
     env.DB.prepare("SELECT id, serie, numero, fecha, rectifica, datos FROM facturas ORDER BY creada DESC"),
-    env.DB.prepare("SELECT id, guardado, datos FROM facturas_borradores ORDER BY guardado DESC")]);
+    env.DB.prepare("SELECT id, guardado, datos FROM facturas_borradores ORDER BY guardado DESC"),
+    env.DB.prepare("SELECT factura, version, hasta, motivo FROM facturas_versiones ORDER BY version")]);
   const aj = Object.fromEntries(a.results.map(x => [x.clave, JSON.parse(x.valor)])), emisor = aj["factura:emisor"] || null;
-  const sigue = serie => Math.max(...f.results.filter(x => x.serie === serie).map(x => x.numero)) + 1, hay = s => f.results.some(x => x.serie === s);
   return { hoy: hoy(), emisor, clientes: Object.entries(aj).filter(([k]) => k.startsWith("factura:cliente:")).map(([k, v]) => ({ ...v, id: k.slice(16) })).sort((x, y) => x.nombre.localeCompare(y.nombre, "es")),
-    facturas: f.results.map(publica), borradores: b.results.map(x => ({ id: x.id, guardado: x.guardado, datos: JSON.parse(x.datos) })),
-    empezada: { normal: hay(""), R: hay("R") }, siguiente: { normal: numeroDe("", hay("") ? sigue("") : emisor?.inicial || 1), R: numeroDe("R", hay("R") ? sigue("R") : emisor?.inicialR || 1) } };
+    facturas: f.results.map(x => ({ ...publica(x), versiones: v.results.filter(y => y.factura === x.id).map(({ version, hasta, motivo }) => ({ version, hasta, motivo })) })), borradores: b.results.map(x => ({ id: x.id, guardado: x.guardado, datos: JSON.parse(x.datos) })),
+    ultimos: f.results.reduce((o, x) => ({ ...o, [x.serie]: Math.max(o[x.serie] || 0, x.numero) }), { "": (emisor?.inicial || 1) - 1 }) };
 }
 
 // Comprueba lo escrito y hace las cuentas otra vez: lo que calcule el navegador no cuenta
 async function prepara(env, e) {
-  const emisor = await lee(env, "factura:emisor"); if (!emisor) throw new Dato("Antes de emitir, guarda tus datos.");
+  const emisor = await lee(env, "factura:emisor"); if (!emisor?.nif) throw new Dato("Antes de emitir, guarda tus datos.");
   const { nombre, nif, direccion, correo, iban } = emisor, cliente = persona(e?.cliente, "del cliente");
   if (!fechaValida(e.fecha)) throw new Dato("Revisa la fecha.");
   if (e.fecha > hoy()) throw new Dato("La fecha no puede ser posterior a hoy.");
@@ -61,21 +60,13 @@ async function prepara(env, e) {
   const datos = { emisor: { nombre, nif, direccion, correo, iban }, cliente, concepto: txt(e.concepto, 160, "el concepto"), lineas, irpf: e.irpf, ...cuentas(lineas, e.irpf) };
   let rectifica = null;
   if (e.rectifica) {
-    const r = e.rectifica, motivo = txt(r.motivo, 240, "el motivo de la rectificación");
-    if (r.id) {
-      const o = ID.test(r.id) && await env.DB.prepare("SELECT * FROM facturas WHERE id = ?").bind(r.id).first(); if (!o) throw new Dato("No encuentro la factura que quieres corregir.");
-      const ya = await env.DB.prepare("SELECT serie, numero FROM facturas WHERE rectifica = ? AND id <> ?").bind(r.id, e.id || "").first(); if (ya) throw new Dato(`Esa factura ya está rectificada por la ${numeroDe(ya.serie, ya.numero)}. Rectifica esa.`, 409);
-      const d = JSON.parse(o.datos); rectifica = o.id;
-      datos.rectifica = { numero: numeroDe(o.serie, o.numero), fecha: o.fecha, motivo, base: d.base, cuotaIva: d.cuotaIva, cuotaIrpf: d.cuotaIrpf, total: d.total };
-    } else {
-      // Una factura hecha fuera del panel: sus importes se copian de ella
-      const v = k => { const n = centimos(r[k]); if (n === null) throw new Dato("Revisa los importes de la factura que corriges."); return n; };
-      if (!fechaValida(r.fecha)) throw new Dato("Revisa la fecha de la factura que corriges.");
-      const x = { base: v("base"), cuotaIva: v("cuotaIva"), cuotaIrpf: Math.abs(v("cuotaIrpf")) };
-      datos.rectifica = { numero: txt(r.numero, 30, "el número de la factura que corriges"), fecha: r.fecha, motivo, ...x, total: x.base + x.cuotaIva - x.cuotaIrpf };
-    }
+    const r = e.rectifica, motivo = txt(r.motivo, 240, "qué has corregido");
+    const o = ID.test(r.id) && await env.DB.prepare("SELECT * FROM facturas WHERE id = ?").bind(r.id).first(); if (!o) throw new Dato("No encuentro la factura que quieres corregir.");
+    const ya = await env.DB.prepare("SELECT serie, numero FROM facturas WHERE rectifica = ? AND id <> ?").bind(r.id, e.id || "").first(); if (ya) throw new Dato(`Esa factura ya está rectificada por la ${numeroDe(ya.serie, ya.numero)}. Edita esa.`, 409);
+    const d = JSON.parse(o.datos); rectifica = o.id;
+    datos.rectifica = { numero: numeroDe(o.serie, o.numero), fecha: o.fecha, motivo, base: d.base, cuotaIva: d.cuotaIva, cuotaIrpf: d.cuotaIrpf, total: d.total };
     if (datos.rectifica.fecha > e.fecha) throw new Dato("La rectificativa no puede ser anterior a la factura que corrige.");
-  } else if (datos.base <= 0) throw new Dato("El total de una factura normal tiene que ser mayor que cero.");
+  } else if (datos.base <= 0 && !e.permiteCero) throw new Dato("El total de una factura normal tiene que ser mayor que cero.");
   return { datos, rectifica };
 }
 
@@ -91,12 +82,12 @@ async function emite(env, e) {
   const mia = () => env.DB.prepare("SELECT * FROM facturas WHERE id = ?").bind(e.id).first();
   let f = await mia(); // si el navegador repite el envío, se devuelve la que ya se hizo
   if (!f) {
-    const { datos, rectifica } = await prepara(env, e), serie = datos.rectifica ? "R" : "", emisor = await lee(env, "factura:emisor");
+    const { datos, rectifica } = await prepara(env, e), serie = serieDe(e.fecha, !!rectifica), emisor = await lee(env, "factura:emisor");
     const u = await env.DB.prepare("SELECT max(fecha) fecha FROM facturas WHERE serie = ?").bind(serie).first();
     if (u?.fecha > e.fecha) throw new Dato(`La fecha no puede ser anterior a la última factura, del ${u.fecha.split("-").reverse().join("/")}.`);
     // El número se calcula al guardar, en la misma orden, para que no haya huecos ni repetidos
     await env.DB.prepare("INSERT INTO facturas (id, serie, numero, fecha, creada, rectifica, datos) SELECT ?, ?, coalesce(max(numero) + 1, ?), ?, ?, ?, ? FROM facturas WHERE serie = ? ON CONFLICT (id) DO NOTHING")
-      .bind(e.id, serie, (serie ? emisor.inicialR : emisor.inicial) || 1, e.fecha, Date.now(), rectifica, JSON.stringify(datos), serie).run();
+      .bind(e.id, serie, serie ? 1 : emisor.inicial || 1, e.fecha, Date.now(), rectifica, JSON.stringify(datos), serie).run();
     f = await mia();
   }
   await env.DB.prepare("DELETE FROM facturas_borradores WHERE id = ?").bind(e.id).run();
@@ -104,15 +95,36 @@ async function emite(env, e) {
   return publica(f);
 }
 
+// Corrige una factura que todavía no se ha enviado: mismo número, y la versión anterior se queda guardada
+async function corrige(env, e) {
+  const lee = () => env.DB.prepare("SELECT * FROM facturas WHERE id = ?").bind(e.id).first(), f = ID.test(e?.id) && await lee(); if (!f) throw new Dato("No encuentro esa factura.", 404);
+  const ya = await env.DB.prepare("SELECT serie, numero FROM facturas WHERE rectifica = ?").bind(f.id).first(); if (ya) throw new Dato(`Esa factura ya está rectificada por la ${numeroDe(ya.serie, ya.numero)}. Edita esa.`, 409);
+  const antes = JSON.parse(f.datos), motivo = txt(e.motivo, 240, "qué has corregido");
+  const { datos } = await prepara(env, { ...e, rectifica: null, permiteCero: !!f.rectifica }); if (antes.rectifica) datos.rectifica = antes.rectifica;
+  if (serieDe(e.fecha, !!f.rectifica) !== f.serie) throw new Dato("La fecha tiene que ser del mismo año que la factura, porque el número es de ese año.");
+  const v = await env.DB.prepare("SELECT (SELECT max(fecha) FROM facturas WHERE serie = ?1 AND numero < ?2) antes, (SELECT min(fecha) FROM facturas WHERE serie = ?1 AND numero > ?2) luego").bind(f.serie, f.numero).first(), dia = x => x.split("-").reverse().join("/");
+  if (v.antes > e.fecha || antes.rectifica?.fecha > e.fecha) throw new Dato(`La fecha no puede ser anterior al ${dia(v.antes > (antes.rectifica?.fecha || "") ? v.antes : antes.rectifica.fecha)}.`);
+  if (v.luego && v.luego < e.fecha) throw new Dato(`La fecha no puede ser posterior al ${dia(v.luego)}, que es la de la factura siguiente.`);
+  if (JSON.stringify(datos) === f.datos && e.fecha === f.fecha) return publica(f); // sin cambios, o el navegador repite el envío
+  await pdfDe(env, f); // la versión anterior se guarda con su PDF
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO facturas_versiones (factura, version, hasta, motivo, fecha, datos, pdf) SELECT id, (SELECT count(*) + 1 FROM facturas_versiones WHERE factura = facturas.id), ?, ?, fecha, datos, pdf FROM facturas WHERE id = ? AND datos = ?").bind(Date.now(), motivo, f.id, f.datos),
+    env.DB.prepare("UPDATE facturas SET fecha = ?, datos = ?, pdf = NULL WHERE id = ?").bind(e.fecha, JSON.stringify(datos), f.id)]);
+  const n = await lee(); await pdfDe(env, n).catch(x => console.error("pdf de factura", x.message));
+  return publica(n);
+}
+
 async function reparte(req, env, p) {
   const m = req.method, cuerpo = async () => { const t = await req.text(); if (t.length > 120000) throw new Dato("Son demasiados datos.", 413); try { return JSON.parse(t); } catch { throw new Dato("Datos no válidos."); } };
   if (p[0] === "datos" && m === "GET") return json(await todo(env));
   if (p[0] === "emitir" && m === "POST") return json(await emite(env, await cuerpo()));
-  if (p[0] === "emisor" && m === "PUT") { await pon(env, "factura:emisor", emisorValido(await cuerpo())); return json({ ok: true }); }
+  if (p[0] === "corregir" && m === "POST") return json(await corrige(env, await cuerpo()));
+  if (p[0] === "emisor" && m === "PUT") { const antes = await lee(env, "factura:emisor"); await pon(env, "factura:emisor", { ...emisorValido(await cuerpo()), inicial: antes?.inicial || 1 }); return json({ ok: true }); }
   if (p[0] === "pdf" && m === "GET" && ID.test(p[1])) {
     const f = await env.DB.prepare("SELECT * FROM facturas WHERE id = ?").bind(p[1]).first(); if (!f) throw new Dato("Esa factura no existe.", 404);
-    const nombre = `Factura ${numeroDe(f.serie, f.numero)} ${JSON.parse(f.datos).cliente.nombre}`.normalize("NFD").replace(/[^\w .-]/g, "").slice(0, 80).trim();
-    return new Response(Uint8Array.from(atob(await pdfDe(env, f)), c => c.charCodeAt(0)), { headers: { ...cab, "content-type": "application/pdf", "content-disposition": `attachment; filename="${nombre}.pdf"` } });
+    const v = p[2] && await env.DB.prepare("SELECT pdf FROM facturas_versiones WHERE factura = ? AND version = ?").bind(p[1], Number(p[2])).first(); if (p[2] && !v) throw new Dato("Esa versión no existe.", 404);
+    const nombre = `Factura ${numeroDe(f.serie, f.numero)} ${JSON.parse(f.datos).cliente.nombre}`.normalize("NFD").replace(/[^\w .-]/g, "").slice(0, 80).trim() + (v ? ` version ${Number(p[2])}` : "");
+    return new Response(Uint8Array.from(atob(v ? v.pdf : await pdfDe(env, f)), c => c.charCodeAt(0)), { headers: { ...cab, "content-type": "application/pdf", "content-disposition": `attachment; filename="${nombre}.pdf"` } });
   }
   if (p[0] === "clientes" && ID.test(p[1])) {
     const clave = `factura:cliente:${p[1]}`;

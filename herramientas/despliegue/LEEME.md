@@ -53,9 +53,10 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 ## Facturas (/panel/facturas)
 
-`servidor/facturas.js` y `web/panel/factura*.js`. Migración 0007. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
+`servidor/facturas.js` y `web/panel/factura*.js`. Migraciones 0007 y 0008. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
 
-- Al emitir se da el número siguiente y se guardan los datos y el PDF. La base de datos impide cambiar o borrar una factura emitida: se corrige con una rectificativa (serie R), que enseña los importes corregidos y la diferencia. No emitir facturas de prueba en la base real: para probar, `npm run probar` o un borrador.
+- Al emitir se da el número siguiente y se guardan los datos y el PDF. Cada año empieza en el 1: `2027-001`. Las de 2026 van sin año y siguen desde `inicial`, en `factura:emisor`.
+- Histórico y botón "Editar": si la factura no se ha enviado, se corrige la misma y la versión anterior queda en `facturas_versiones` (migración 0008). Si ya se envió, sale una rectificativa (serie R), con los importes corregidos y la diferencia. La base de datos impide borrar facturas o cambiarlas sin guardar la anterior. No emitir pruebas en la base real: usar `npm run probar`.
 - Las cuentas y el dibujo están en `web/panel/factura.js`, que usan la vista previa y el servidor. `factura-piezas.js` lleva los anchos de la letra y el logotipo en trazos.
 - Las facturas no se borran solas: hay que conservarlas.
 - Válido hasta el 5-10-2028. Desde el 6-10-2028 un programa de facturación tiene que cumplir el reglamento VERI*FACTU (RDL 43/2026) y las facturas entre empresas y autónomos tienen que ser electrónicas (RD 238/2026).
