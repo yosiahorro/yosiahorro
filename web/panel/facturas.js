@@ -21,7 +21,7 @@ const lee = () => { const c = cliente(); return { id, cliente: { nombre: c?.nomb
 
 function pon(d = {}, nuevo = nuevoId()) {
   id = nuevo; ed = d.editada || null; $("tit").textContent = ed ? `Editando la factura ${ed.numero}` : "Factura nueva";
-  $("emitir").textContent = ed ? "Guardar cambios" : "Emitir factura"; $("borrador").hidden = !!ed; $("vaciar").textContent = ed ? "Dejar de editar" : "Empezar de cero";
+  $("emitir").textContent = ed ? "Guardar cambios" : "Emitir factura"; $("borrador").hidden = $("muestra").hidden = !!ed; $("vaciar").textContent = ed ? "Dejar de editar" : "Empezar de cero";
   const c = d.cliente?.nombre ? d.cliente : null, mismo = c && T.clientes.find(x => x.nif === c.nif && x.nombre === c.nombre && x.direccion === c.direccion);
   suelto = c && !mismo ? c : null; clientes(suelto ? "suelto" : mismo?.id);
   $("concepto").value = d.concepto ?? CONCEPTO; $("fecha").value = d.fecha || propone(); $("irpf").value = String(d.irpf ?? 15);
@@ -113,7 +113,8 @@ $("vaciar").onclick = () => abre();
 $("borrador").onclick = () => pendiente() || hace(async () => { await pide(`borradores/${id}`, "PUT", lee()); tocado = false; await carga(); dice($("m"), "Borrador guardado.", true); });
 $("fe").onsubmit = e => { e.preventDefault(); hace(async () => { await pide("emisor", "PUT", Object.fromEntries(["nombre", "nif", "correo", "direccion", "iban"].map(k => [k, $(`e_${k}`).value]))); await carga(); abrePanel("fe", "cambiar", false); dibujaHoja(); dice($("me"), "Guardado. Vale para las próximas facturas.", true); }, $("me")); };
 const pendiente = () => N.some(k => $(`n_${k}`).value.trim()) && (dice($("ml"), edita >= 0 ? "Guarda o cancela el cambio de esta línea antes de seguir." : "Tienes una línea escrita sin añadir. Pulsa Añadir o vacíala."), $("n_texto").focus(), true);
-$("emitir").onclick = () => { if (pendiente()) return; const falta = !T.emisor ? "Antes guarda tus datos, arriba." : !cliente() ? "Añade un cliente, arriba." : !L.length ? "Añade al menos una línea." : $("fecha").value > T.hoy ? `Podrás emitirla a partir del ${fechaLarga($("fecha").value)}. Mientras tanto, guárdala como borrador.` : ""; if (falta) return dice($("m"), falta); dice($("m"));
+const falta = () => !T.emisor ? "Antes guarda tus datos, arriba." : !cliente() ? "Añade un cliente, arriba." : !L.length ? "Añade al menos una línea." : "";
+$("emitir").onclick = () => { if (pendiente()) return; const no = falta() || ($("fecha").value > T.hoy ? `Podrás emitirla a partir del ${fechaLarga($("fecha").value)}. Mientras tanto, guárdala como borrador o descarga una muestra en PDF.` : ""); if (no) return dice($("m"), no); dice($("m"));
   if (ed) return preguntaEnvio();
   $("tconf").textContent = `Se emitirá la factura ${sigue($("fecha").value || T.hoy)}, por ${$("t_total").textContent}. Si luego ves un error, la puedes editar desde el histórico.`; confirma(true); $("si").focus(); };
 document.querySelectorAll(".no").forEach(b => b.onclick = () => confirma(false));
@@ -123,6 +124,12 @@ function preguntaEnvio() {
   confirma(true); $("motivo").focus();
 }
 const guarda = (ruta, datos, texto) => hace(async () => { try { const f = await pide(ruta, "POST", datos); await carga(); pon(); dice($("m"), `${texto(f)} Se está descargando el PDF.`, true); el("a", { href: `/panel/facturas/pdf/${f.id}`, download: "" }).click(); } finally { confirma(false); } });
+// La hace el servidor igual que la factura de verdad, pero ni se guarda ni gasta número
+$("muestra").onclick = () => pendiente() || hace(async () => {
+  if (falta()) throw new Error(falta()); let r; try { r = await fetch("/panel/facturas/muestra", { method: "POST", body: JSON.stringify(lee()), headers: { "content-type": "application/json" } }); } catch { throw new Error("No hay conexión. Inténtalo otra vez."); }
+  const t = r.headers.get("content-type") || ""; if (!t.includes("pdf")) throw new Error(t.includes("json") ? (await r.json()).error : "Tu sesión ha caducado. Abre el panel en otra pestaña, entra y vuelve a intentarlo aquí.");
+  const u = URL.createObjectURL(await r.blob()); el("a", { href: u, download: "Muestra de factura.pdf" }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); dice($("m"), "Muestra descargada. No gasta número ni sale en el histórico.", true);
+});
 $("si").onclick = () => guarda("emitir", lee(), f => `Factura ${f.numero} emitida.`);
 $("mismo").onclick = () => guarda("corregir", { ...lee(), id: ed.id, motivo: $("motivo").value }, f => `Factura ${f.numero} corregida.`);
 $("otra").onclick = () => guarda("emitir", { ...lee(), fecha: T.hoy, rectifica: { id: ed.id, motivo: $("motivo").value } }, f => `Factura rectificativa ${f.numero} emitida.`);
