@@ -1,6 +1,6 @@
 // Seguimiento de clientes de hogar: quién ha pedido avisos, qué tarifa tiene y a quién le sale mejor una oferta nueva.
 // El servidor prepara los correos cuando cambian los precios. Salen cuando la persona da su visto bueno en el panel.
-import { anual, anualFactura, consumoValido, slug } from "./calculo.js";
+import { cabe, anual, anualFactura, consumoValido, slug } from "./calculo.js";
 import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, recogeBajas, sumaMeses } from "./correo.js";
 import { marcaSolicitud } from "./analisis.js";
 import { esc, fecha, pagina } from "./pagina.js";
@@ -65,7 +65,7 @@ export function mejora(c, t, hoy = hoyES()) {
   const antes = pagaAhora(suya);
   if (!antes) return { motivo: "Falta su tarifa o el total de su factura" };
   const ya = c.consentimiento.vistas || [];
-  const [mejor] = vigentes(t, c.energia, hoy).filter(o => (c.energia === "luz" || o.peaje === c.consumo.peaje) && !ya.includes(JSON.stringify(precio(o)))).map(o => ({ oferta: o, despues: anual(c.energia, c.consumo, o) })).sort((a, b) => a.despues - b.despues);
+  const [mejor] = vigentes(t, c.energia, hoy).filter(o => (c.energia === "luz" || o.peaje === c.consumo.peaje) && cabe(c.energia, c.consumo, o) && !ya.includes(JSON.stringify(precio(o)))).map(o => ({ oferta: o, despues: anual(c.energia, c.consumo, o) })).sort((a, b) => a.despues - b.despues);
   if (!mejor) return { motivo: "Sin ofertas nuevas desde que eligió" };
   const ahorro = antes - mejor.despues;
   if (ahorro < REGLAS.ahorroMinimo) return { motivo: "Ya tiene un buen precio", antes };

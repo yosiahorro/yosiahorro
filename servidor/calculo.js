@@ -1,5 +1,5 @@
 // Las cuentas están en web/panel/calculo.js, que también usa el estudio del panel. web/app.js lleva su propia copia.
-export { anual, slug } from "../web/panel/calculo.js";
+export { anual, cabe, slug } from "../web/panel/calculo.js";
 
 export const anualFactura = c => c.total ? c.total * 365 / c.dias : null;
 
@@ -9,6 +9,6 @@ export function consumoValido(k, c) {
   const r = {};
   for (const [i, [lo, hi]] of Object.entries(LIMITES[k])) { const v = Number(c[i] ?? 0); if (!(v >= lo && v <= hi)) return null; r[i] = v; }
   if (k === "luz") { if (!(r.c1 + r.c2 + r.c3 > 0)) return null; r.uno = !!c.uno; }
-  else { if (!/^RL\.[123]$/.test(c.peaje)) return null; r.peaje = c.peaje; }
+  else { if (!/^RL\.[1-5]$/.test(c.peaje)) return null; r.peaje = c.peaje; }
   return r;
 }

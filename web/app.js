@@ -10,6 +10,10 @@ const hoy=()=>{const d=new Date();return[d.getFullYear(),String(d.getMonth()+1).
 const vigente=o=>!o.hasta||o.hasta>=hoy(),vivas=k=>D[k].filter(vigente);
 // Negocios: se compara la luz 2.0TD y 3.0TD. En alta tensión, en gas y cuando no hay ofertas se pide el estudio.
 const esNeg=()=>$('q-neg').checked,seis=()=>esNeg()&&tipo()==='luz'&&$('acc').value==='3',aEstudio=()=>esNeg()&&(tipo()==='gas'||$('acc').value==='6'||!!D&&!deNegocio('luz'+$('acc').value).length),deNegocio=k=>(D.negocio?.[k]||[]).filter(vigente);
+// Algunas tarifas solo valen hasta un consumo máximo al año. Se lleva el de la factura a un año, igual que cabe() en web/panel/calculo.js
+const cabe=(o,k,d)=>!o.maximo||k*365/d<=o.maximo,pocas=(l,k)=>{throw new Fallo(null,l.length?`Con tu consumo no tenemos ahora una oferta de ${k}. Déjanos tu teléfono y te buscamos una.`:`Ahora mismo no hay ofertas de ${k}.`)};
+// Condiciones que solo tienen algunas tarifas: [nombre, valor]
+const extras=o=>[...(o.maximo?[['Consumo máximo',nf(o.maximo,0)+' kWh al año']]:[]),...(o.descuento?[['Descuento en potencia',nf(o.descuento,0)+' %, solo el primer año']]:[])];
 // Total a partir de los importes de potencia (o fijo) y consumo
 // extra: excesos de potencia y reactiva, que no cambian con la compañía. c: alquiler del contador
 function total(k,pot,con,dias,kwh,extra=0,c=CONT[k]*dias){const esp=k==='luz'?(pot+con+extra+BONO*dias)*IEE:HID*kwh,base=pot+con+extra+c+esp+(k==='luz'?BONO*dias:0),iva=base*IVA;return{pot,con,imp:esp+iva,tot:base+iva}}
@@ -19,9 +23,9 @@ function luz(){const uno=$('uno').checked,neg=esNeg();if(neg)for(const i of['p1'
  const[p1,p2]=leer(['p1','p2'],[[.1,15,'la potencia P1'],[.1,15,'la potencia P2']]);
  const cs=uno?leer(['c1'],[[1,20000,'el consumo']]):leer(['c1','c2','c3'],[[0,20000,'el consumo P1'],[0,20000,'el consumo P2'],[0,20000,'el consumo P3']]);
  const[d,T]=leer(['dl_','tl'],[[1,400,'los días de factura'],[1,20000,'el total de la factura']]),k=cs.reduce((a,b)=>a+b,0);if(!k)throw new Fallo('c1','Pon el consumo de al menos un periodo.');
- const of=(neg?deNegocio('luz2'):vivas('luz')).map(o=>{const tres=o.consumo.length>1,q=uno&&tres?REP.map(x=>x*k):cs;return{o,est:uno&&tres,...total('luz',(p1*o.potencia[0]+p2*o.potencia[1])*d,tres?q.reduce((s,x,i)=>s+x*o.consumo[i],0):k*o.consumo[0],d,k)}});
+ const lis=neg?deNegocio('luz2'):vivas('luz'),of=lis.filter(o=>cabe(o,k,d)).map(o=>{const tres=o.consumo.length>1,q=uno&&tres?REP.map(x=>x*k):cs;return{o,est:uno&&tres,...total('luz',(p1*o.potencia[0]+p2*o.potencia[1])*d,tres?q.reduce((s,x,i)=>s+x*o.consumo[i],0):k*o.consumo[0],d,k)}});
  const S=(T/(1+IVA)-CONT.luz*d)/(1+IEE)-BONO*d;if(S<=0)throw new Fallo('tl','El total es demasiado bajo para esos días. Revisa la factura.');
- if(!of.length)throw new Fallo(null,'Ahora mismo no hay ofertas de luz.');
+ if(!of.length)pocas(lis,'luz');
  const rp=of.reduce((s,x)=>s+x.pot/(x.pot+x.con),0)/of.length,h=total('luz',S*rp,S*(1-rp),d,k);
  return{k:'luz',neg:neg&&'2.0TD',h,of,est:true,d,v:[p1,p2,cs[0],cs[1]||0,cs[2]||0,d,T,+uno],res:`${nf(k,0)} kWh en ${d} días, ${nf(p1)} y ${nf(p2)} kW, factura de ${eur(T)}`}}
 // Luz 3.0TD: seis periodos de potencia y de consumo. Si solo se rellena P1, vale para todos; un consumo vacío cuenta como cero.
@@ -31,14 +35,14 @@ function luz3(){const kw=P6.map(i=>num('kw'+i)),kh=P6.map(i=>num('kh'+i)),mal=(l
  const igual=kw.slice(1).every(v=>v===null),hueco=kw.findIndex(v=>!v);if(!igual&&hueco>0)throw new Fallo('kw'+(hueco+1),`Falta la potencia P${hueco+1}. Rellena las seis, o solo P1 si son iguales.`);
  const W=igual?P6.map(()=>kw[0]):kw,H=kh.map(v=>v||0),k=P0(H);if(Math.max(...W)<=15)throw new Fallo('kw1','Con 15 kW o menos en todos los periodos tu tarifa es la 2.0TD. Elígela arriba.');if(!k)throw new Fallo('kh1','Pon el consumo de al menos un periodo.');
  const[d,T,ex,re,al]=leer(['d3_','t3_','exc','rea','alq'],[[1,400,'los días de factura'],[1,500000,'el total de la factura'],[0,100000,'los excesos de potencia, o pon 0'],[0,100000,'la energía reactiva, o pon 0'],[0,5000,'el alquiler del contador, o pon 0']]),extra=ex+re,x=(p,c)=>total('luz',p,c,d,k,extra,al);
- const of=deNegocio('luz3').map(o=>({o,...x(por(W,o.potencia)*d,por(H,o.consumo))}));if(!of.length)throw new Fallo(null,'Ahora mismo no hay ofertas de luz 3.0TD. Pídenos el estudio.');
+ const lis=deNegocio('luz3'),of=lis.filter(o=>cabe(o,k,d)).map(o=>({o,...x(por(W,o.potencia)*d,por(H,o.consumo))}));if(!of.length)pocas(lis,'luz 3.0TD');
  const S=(T/(1+IVA)-al)/(1+IEE)-BONO*d-extra;if(S<=0)throw new Fallo('t3_','El total es demasiado bajo para esos datos. Revisa la factura.');
  const rp=of.reduce((s,y)=>s+y.pot/(y.pot+y.con),0)/of.length;
  return{k:'luz',neg:'3.0TD',h:x(S*rp,S*(1-rp)),of,est:true,d,res:`${nf(k,0)} kWh en ${d} días, ${igual?'':'hasta '}${nf(Math.max(...W))} kW, factura de ${eur(T)}`}}
 function gas(){const[F,k,d,T]=leer(['gf','gc','gd','gt'],[[0,1000,'el coste fijo'],[1,50000,'el consumo'],[1,400,'los días de factura'],[1,20000,'el total de la factura']]);
  const con=T/(1+IVA)-CONT.gas*d-HID*k-F;if(con<=0)throw new Fallo('gt','Con ese coste fijo y ese consumo, el total sale demasiado bajo. Revisa la factura.');
  const a=k/d*365,pj=$('pj').value||(a<=5000?'RL.1':a<=15000?'RL.2':a<=50000?'RL.3':'RL.4');
- return{k:'gas',pj,h:total('gas',F,con,d,k),d,v:[F,k,d,T,+pj.slice(3)],of:vivas('gas').filter(o=>o.peaje===pj).map(o=>({o,...total('gas',o.fijo*12/365*d,k*o.consumo,d,k)})),res:`${nf(k,0)} kWh en ${d} días, peaje ${pj}${$('pj').value?'':' (calculado)'}, factura de ${eur(T)}`}}
+ return{k:'gas',pj,h:total('gas',F,con,d,k),d,v:[F,k,d,T,+pj.slice(3)],of:vivas('gas').filter(o=>o.peaje===pj&&cabe(o,k,d)).map(o=>({o,...total('gas',o.fijo*12/365*d,k*o.consumo,d,k)})),res:`${nf(k,0)} kWh en ${d} días, peaje ${pj}${$('pj').value?'':' (calculado)'}, factura de ${eur(T)}`}}
 function graf(n,a,b,m){const x=a-b,z=Math.abs(x)<.005;return`<div><h4>${n}<b class="${x<0&&!z?'m':''}">${z?'Igual':eur(Math.abs(x))+(x>0?' menos':' más')}</b></h4><div class="b"><span>Ahora</span><i style="width:${a/m*100}%"></i><b>${eur(a)}</b></div><div class="b n"><span>Oferta</span><i style="width:${b/m*100}%"></i><b>${eur(b)}</b></div></div>`}
 // Precio fijo o variable. En las variables, el ahorro solo vale para los precios del mes en que se han cargado.
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'],delMes=o=>{const[a,m]=(o.mesPrecio||D.actualizado).split('-');return`${MESES[m-1]} de ${a}`},plazo=o=>o.variable?'Variable, cambia cada mes':nf(o.duracion,0)+' meses',avisoVar=o=>`Precio variable: puede subir o bajar cada mes. Calculado con los precios de ${delMes(o)}, sin garantía de ahorro.`;
@@ -54,7 +58,7 @@ function pinta(r){R=r;const L=r.k==='luz',N=L?'Potencia':'Coste fijo',T=r.h.tot,
  return`<article class="card ${i===0&&s>0?'top':''} ${s<0?'no':''}"><div>${i===0&&s>0?'<span class="tag">La que más te ahorra</span> ':''}${o.mes?'<span class="tag">Oferta del mes</span>':''}<h3>${esc(o.compania)}</h3><b>${esc(o.tarifa)}</b>
 <div class="big">${ent(Math.abs(s*an))} €</div><b>${s>=0?'menos':'más'} al año, ${ent(Math.abs(s*an/12))} € al mes</b><p class="s">En esta factura pagarías ${eur(x.tot)} en vez de ${eur(T)}.</p>
 ${o.variable?`<p class="s"><b>${avisoVar(o)}</b></p>`:''}
-<ul class="sp"><li><span>${o.variable?'Precio':'Precio fijo'}</span><b>${plazo(o)}</b></li><li><span>Permanencia</span><b>${o.permanencia?nf(o.permanencia,0)+' meses':'Sin permanencia'}</b></li><li><span>Factura</span><b>${esc(o.factura)}</b></li>
+<ul class="sp"><li><span>${o.variable?'Precio':'Precio fijo'}</span><b>${plazo(o)}</b></li><li><span>Permanencia</span><b>${o.permanencia?nf(o.permanencia,0)+' meses':'Sin permanencia'}</b></li><li><span>Factura</span><b>${esc(o.factura)}</b></li>${extras(o).map(a=>`<li><span>${a[0]}</span><b>${a[1]}</b></li>`).join('')}
 ${r.neg==='3.0TD'?`</ul>${tabla6(o)}`:`<li><span>${N}</span><b>${L?o.potencia.map(v=>nf(v,4)).join(' / ')+' €/kW día':nf(o.fijo)+' €/mes'}</b></li><li><span>Consumo${L?(o.consumo.length>1?' P1 / P2 / P3':' 24 horas'):''}</span><b>${[].concat(o.consumo).map(v=>nf(v,4)).join(' / ')} €/kWh</b></li></ul>`}
 ${o.comentario?`<p class="s" style="margin-bottom:14px">${esc(o.comentario)}</p>`:''}<div class="act">${r.neg?`<button type="button" class="p" data-i="${i}" data-v="con">Me interesa esta oferta</button><button type="button" data-i="${i}" data-v="neg">Prefiero un estudio</button>${ELE?.id===id?'<p class="s"><b>Es la oferta que has elegido.</b></p>':''}</div></div>`:`<button type="button" class="p" data-i="${i}" data-v="con">Quiero el contrato</button><button type="button" data-i="${i}" data-v="tel">Prefiero que me llaméis</button><button type="button" data-i="${i}" data-v="env">Compartir esta oferta</button>${ELE?.id===id?'<p class="s"><b>Es la oferta que has elegido.</b></p>':''}</div></div>`}
 <div class="gr"><p class="alm">${s>0&&dif[1]>0?`En esta factura ahorras sobre todo en ${dif[0]}.`:'De dónde sale la diferencia en esta factura.'}</p>${graf('Consumo',r.h.con,x.con,m)}${graf(N,r.h.pot,x.pot,m)}${graf('Impuestos',r.h.imp,x.imp,m)}</div></article>`}).join('');
@@ -189,7 +193,7 @@ $('calle').innerHTML=NEG.map((n,i)=>`<label><input type="radio" name="neg" id="n
 let MES=null;
 function mes(){for(const k of['luz','gas']){const o=vivas(k).find(x=>x.mes);if(o){MES={k,o};break}}if(!MES)return;const{k,o}=MES,N=o.compania+', '+o.tarifa;
  $('oferta-del-mes').hidden=false;$('mn').textContent=N;$('mp').textContent=o.motivo||'';$('pn').textContent=N;$('pm').textContent=o.motivo||'';
- $('ms').innerHTML=[['Para',k==='luz'?'Luz':'Gas'],[o.variable?'Precio':'Precio fijo',plazo(o)],['Permanencia',o.permanencia?nf(o.permanencia,0)+' meses':'Sin permanencia'],['Factura',esc(o.factura)]].map(a=>`<li><span>${a[0]}</span><b>${a[1]}</b></li>`).join('');
+ $('ms').innerHTML=[['Para',k==='luz'?'Luz':'Gas'],[o.variable?'Precio':'Precio fijo',plazo(o)],['Permanencia',o.permanencia?nf(o.permanencia,0)+' meses':'Sin permanencia'],['Factura',esc(o.factura)],...extras(o)].map(a=>`<li><span>${a[0]}</span><b>${a[1]}</b></li>`).join('');
  if(D.video){const v=document.createElement('video');v.controls=true;v.playsInline=true;v.preload='metadata';v.poster=D.video.replace(/\.mp4$/,'.jpg');v.src=D.video;v.setAttribute('aria-label','Vídeo de la oferta del mes, con subtítulos');$('vn').hidden=false;$('vm').hidden=!D.ejemplo;$('vid').replaceChildren(v)}
  const c='ysa-mes-'+D.actualizado.slice(0,7)+'-'+slug(o);let visto=false;try{visto=localStorage.getItem(c)}catch{}
  if(visto||/^#ver-/.test(location.hash))return;const cierra=()=>{$('pop').hidden=true;try{localStorage.setItem(c,1)}catch{}};
@@ -218,7 +222,7 @@ function porque(o,k,todas,uso){const dura=`El precio no cambia durante ${nf(o.du
  return una?['El mismo precio a todas horas',`${uso?'Da igual a qué hora trabajes.':'Da igual cuándo pongas la lavadora.'} ${dura}`,'horas']:[`${nf(o.duracion,0)} meses a precio fijo`,dura]}
 // Precios y condiciones de una tarifa. filas: en gas, una por peaje
 function ficha(o,k,filas){const seis=k==='luz'&&o.potencia.length===6,una=k==='luz'&&o.consumo.every(v=>v===o.consumo[0]),x=v=>nf(v,4),f=(a,b)=>`<li><span>${a}</span><b>${b}</b></li>`;
- return`${seis?tabla6(o):''}<ul class="sp">${k==='gas'?filas.map(y=>f(`${y.peaje}, coste fijo`,nf(y.fijo)+' €/mes')+f(`${y.peaje}, consumo`,x(y.consumo)+' €/kWh')).join(''):seis?'':(una?f('Consumo 24 h',x(o.consumo[0])+' €/kWh'):o.consumo.map((v,i)=>f(['Consumo punta','Consumo llano','Consumo valle'][i],x(v)+' €/kWh')).join(''))+f('Potencia punta',x(o.potencia[0])+' €/kW día')+f('Potencia valle',x(o.potencia[1])+' €/kW día')}${o.variable?f('Precio','Variable, cambia cada mes'):f('Precio fijo',nf(o.duracion,0)+' meses')}${f('Permanencia',o.permanencia?nf(o.permanencia,0)+' meses':'Sin permanencia')}${o.hasta?f('Disponible hasta',dia(o.hasta)):''}</ul>`}
+ return`${seis?tabla6(o):''}<ul class="sp">${k==='gas'?filas.map(y=>f(`${y.peaje}, coste fijo`,nf(y.fijo)+' €/mes')+f(`${y.peaje}, consumo`,x(y.consumo)+' €/kWh')).join(''):seis?'':(una?f('Consumo 24 h',x(o.consumo[0])+' €/kWh'):o.consumo.map((v,i)=>f(['Consumo punta','Consumo llano','Consumo valle'][i],x(v)+' €/kWh')).join(''))+f('Potencia punta',x(o.potencia[0])+' €/kW día')+f('Potencia valle',x(o.potencia[1])+' €/kW día')}${o.variable?f('Precio','Variable, cambia cada mes'):f('Precio fijo',nf(o.duracion,0)+' meses')}${f('Permanencia',o.permanencia?nf(o.permanencia,0)+' meses':'Sin permanencia')}${extras(o).map(a=>f(...a)).join('')}${o.hasta?f('Disponible hasta',dia(o.hasta)):''}</ul>`}
 function fichaDe(o,k,todas,boton,uso){const[t,p,dib='meses']=porque(o,k,todas,uso);
  return`<article class="of">${uso?cartel(k==='gas'?'Gas':o.peaje):`<svg class="dib" viewBox="0 0 140 140" aria-hidden="true">${DIB[k==='gas'?'gas':dib]}</svg>`}<h3>${t}</h3><div class="quien"><b>${esc(o.compania)}</b>${esc(o.tarifa)}</div><p>${p}</p><div>${ficha(o,k,todas.filter(y=>slug(y)===slug(o)))}</div><div class="act">${boton}</div></article>`}
 // Cartel de la tarifa de acceso: una barra por cada periodo de consumo, tres en 2.0TD y seis en 3.0TD

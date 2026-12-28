@@ -40,6 +40,7 @@ export function mensaje(env, c, a, hoy = hoyES()) {
   const riesgo = [o.variable && `El precio de ${nombreDe(o)} es variable: cambia cada mes y puede subir. El cálculo usa sus precios de ${mesDe(o)}, así que el ahorro no está garantizado.`,
     suya && `Tu tarifa ${nombreDe(c.tarifa)} es de precio variable. Hemos usado sus últimos precios, así que el ahorro real puede ser mayor o menor.`].filter(Boolean);
   const extra = [...riesgo, estabilidad(c, o, hoy), c.estado === "contratado" && c.permanencia > hoy ? `Tu permanencia termina el ${diaES(c.permanencia)}. Podemos preparar el cambio para después de ese día.` : ""].filter(Boolean);
+  if (o.descuento) extra.push(`El precio de la potencia lleva un ${o.descuento} % de descuento que solo dura el primer año. Después sube.`);
   const letra = `${o.permanencia ? `Permanencia de ${o.permanencia} meses` : "Sin permanencia"}. Cálculo estimado con el consumo que nos diste, impuestos incluidos.${o.hasta ? ` Oferta válida hasta el ${diaES(o.hasta)}.` : ""}`;
   const ver = enlace(env, c, a), baja = `${env.WEB}/baja/${c.token}`, legal = `${env.WEB}/legal/aviso-legal.html`;
   const pie = "Comunicación comercial de YoSíAhorro. La recibes porque marcaste la casilla de avisos. Como mucho, te escribimos una vez al mes.";

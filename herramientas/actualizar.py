@@ -50,8 +50,11 @@ def comun(d, f):
     mes, dest = marca(f, "Oferta del mes", d), marca(f, "Recomendada", d)
     mp = marca(f, "Precio variable", d) and MES_PRECIOS
     motivo = str(f.get("Por qué es buena") or f.get("Por qué la recomiendas") or "").strip()
+    # Dos condiciones que solo tienen algunas tarifas. La web no ofrece la tarifa a quien pasa del máximo, y dice que el descuento se acaba
+    raras = {c: num(f[k], f"{d}, {n}", lo, hi) for c, k, n, lo, hi in (("maximo", "Máximo anual", "máximo anual", 100, 5e6), ("descuento", "Descuento en potencia el primer año", "descuento", 1, 100)) if f.get(k) not in (None, "")}
     return dict(compania=limpio(f["Compañía"]), tarifa=limpio(f["Tarifa"]), duracion=0 if mp else num(f["Duración del precio"], d + ", duración", 1, 120),
         permanencia=num(f["Permanencia"], d + ", permanencia", 0, 60), factura=fac, hasta=fecha(f["Válida hasta"], d), comentario=str(f["Comentario"] or "").strip(),
+        **raras,
         **(dict(variable=True, cambia="mensual", mesPrecio=mp) if mp else {}), **(dict(mes=True) if mes else {}), **(dict(recomendada=True) if dest else {}), **(dict(motivo=motivo) if mes or dest else {}))
 
 def luz(d, f, potencias, periodos):
