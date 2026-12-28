@@ -128,4 +128,16 @@ test("el código postal de una llamada dice a quién le toca", async () => {
   const { t } = await pide(JEFE, `/panel/${id}`); assert.match(t, /33203 Asturias/); assert.match(t, /Canal Dos \(332, 333\), es su zona/);
 });
 
+test("añadir debajo de cualquiera, a cualquier nivel", async () => {
+  const { pide, db } = await monta(), sel = t => /<option value="([^"]*)" selected>/.exec(t)[1], id = c => db.prepare("SELECT id FROM miembros WHERE correo = ?").get(c).id;
+  let sobre = UUID(2); // un subcanal: los nuevos van por debajo, uno de otro
+  for (const n of [3, 4, 5]) {
+    const u = `/panel/equipo/nuevo?debajo=${sobre}`; assert.equal(sel((await pide(JEFE, u)).t), sobre);
+    await pide(JEFE, u, { datos: { nombre: `Nivel${n}`, correo: `n${n}@example.com`, zona: "", padre: sobre } }); assert.equal(db.prepare("SELECT padre FROM miembros WHERE id = ?").get(id(`n${n}@example.com`)).padre, sobre); sobre = id(`n${n}@example.com`);
+  }
+  const { t } = await pide(JEFE, "/panel/equipo"); for (const x of ["Canal Uno", "Sub Uno", "Nivel3", "Nivel4", "Nivel5", "Subcanal de nivel 4"]) assert.ok(t.includes(x), x);
+  assert.equal(sel((await pide(CANAL, `/panel/equipo/nuevo?debajo=${UUID(2)}`)).t), UUID(2)); assert.equal(sel((await pide(CANAL, `/panel/equipo/nuevo?debajo=${UUID(3)}`)).t), UUID(1)); // el de otro no vale
+  await pide(CANAL, "/panel/equipo/nuevo", { datos: { nombre: "Pedido", correo: "pedido@example.com", zona: "", padre: UUID(2) } }); assert.equal(db.prepare("SELECT estado FROM miembros WHERE correo = 'pedido@example.com'").get().estado, "pedido");
+});
+
 test("sin origen propio no se cambia nada", async () => { const { pide } = await monta(); assert.equal((await pide(JEFE, "/panel/equipo/inventar", { method: "POST", datos: { x: "1" }, origin: "https://malo.es" })).estado, 403); });
