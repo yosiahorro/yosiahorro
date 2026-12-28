@@ -140,12 +140,12 @@ function tipo() {
   $("bc1").className = `${u ? "w" : "t"} luz`; $("tc1").textContent = u ? "Consumo total (kWh)" : "Consumo P1 (kWh)"; $("tip").textContent = l ? "Importe de potencia (€)" : "Importe del término fijo (€)"; $("tn").textContent = n ? "Nombre del negocio" : "Nombre del cliente";
 }
 function zonaLogo() {
-  const n = $("compania").value.trim(), m = marca(n); $("blogo").hidden = !m; if (!m) return; const hay = !!LOGOS[m];
+  const n = $("compania").value.trim(), m = marca(n); const no = !m || "equipo" in document.body.dataset; $("blogo").hidden = no; if (no) return; const hay = !!LOGOS[m];
   $("tlogo").textContent = hay ? `El logotipo de ${n} está guardado.` : `Falta el logotipo de ${n}. Mientras tanto, el estudio lleva solo su nombre.`; $("lsube").textContent = hay ? "Cambiar" : "Subir logotipo"; $("lquita").hidden = !hay;
 }
 
 async function pinta() {
-  const yo = ++turno; ofertas(); zonaLogo(); $("borra").hidden = !MIAS.some(o => o.id === elegida); todos("[aria-invalid]").forEach(e => e.removeAttribute("aria-invalid")); $("e").hidden = true; $("nota-est").hidden = true;
+  const yo = ++turno; ofertas(); zonaLogo(); $("borra").hidden = !MIAS.some(o => o.id === elegida && !o.ajena); todos("[aria-invalid]").forEach(e => e.removeAttribute("aria-invalid")); $("e").hidden = true; $("nota-est").hidden = true;
   let d = null, t1 = "Aquí verás el estudio", t2 = "";
   try { d = reune(); if (d.anual < 1) { t1 = "Con esta oferta no ahorra"; t2 = d.anual <= -1 ? `Pagaría unos ${ent(-d.anual)} € más al año. Prueba con otra oferta.` : "Pagaría lo mismo que ahora. Prueba con otra oferta."; d = null; } }
   catch (x) { if (!(x instanceof Falta)) throw x; t2 = x.message; if (x.i) { $(x.i).setAttribute("aria-invalid", "true"); $("e").textContent = x.message; $("e").hidden = false; } }
@@ -184,7 +184,7 @@ $("lquita").onclick = () => conLogo(async m => { await pide(`logos/${m}`, { meth
 let HECHAS = [];
 const lista = () => {
   $("thechas").textContent = `Comparativas de los últimos 7 días (${HECHAS.length})`;
-  $("lhechas").innerHTML = HECHAS.map(h => `<li><span><b>${esc(h.nombre)}</b><small>${esc(h.oferta)}, ${ent(h.anual)} € al año<br>Se borra el ${corta(new Date(h.caduca))}</small></span><button type="button" data-abre="${h.id}" aria-label="Abrir la de ${esc(h.nombre)}">Abrir</button><button type="button" data-quita="${h.id}" aria-label="Borrar la de ${esc(h.nombre)}">Borrar</button></li>`).join("") || `<li>Todavía no hay ninguna.</li>`;
+  $("lhechas").innerHTML = HECHAS.map(h => `<li><span><b>${esc(h.nombre)}</b><small>${h.de ? `${esc(h.de)}. ` : ""}${esc(h.oferta)}, ${ent(h.anual)} € al año<br>Se borra el ${corta(new Date(h.caduca))}</small></span><button type="button" data-abre="${h.id}" aria-label="Abrir la de ${esc(h.nombre)}">Abrir</button><button type="button" data-quita="${h.id}" aria-label="Borrar la de ${esc(h.nombre)}">Borrar</button></li>`).join("") || `<li>Todavía no hay ninguna.</li>`;
 };
 const campos = () => [...todos("#f input[id], #f select[id], #f textarea[id]")].filter(e => e.type !== "file");
 async function guardaCopia() {

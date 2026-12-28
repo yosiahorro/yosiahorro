@@ -1,0 +1,181 @@
+// Quién es quién en el panel: quien lleva la web, los canales o comerciales y su gente, con los niveles que hagan falta.
+// Los permisos se comprueban siempre aquí, en el servidor. Cada uno ve lo suyo y lo de quien depende de él.
+import { enviaInterno } from "./correo.js";
+import { esc, fecha, pagina } from "./pagina.js";
+
+const GALLETA = "ys-como", CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const vuelve = (u, cab = {}) => new Response(null, { status: 303, headers: { location: u, ...cab } });
+const no = (t = "No existe", estado = 404) => pagina(t, `<h1>${t}</h1><p><a href="/panel">Volver</a></p>`, estado);
+const jefes = env => String(env.JEFE || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
+const limpio = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+
+async function arbol(env) {
+  const { results } = await env.DB.prepare("SELECT * FROM miembros ORDER BY nombre COLLATE NOCASE").all(), todos = new Map(results.map(m => [m.id, m]));
+  // De uno mismo hacia arriba. Si algo no cuadra, devuelve null y no se da acceso
+  const cadena = id => { const l = []; for (let m = todos.get(id); ; m = todos.get(m.padre)) { if (!m || l.includes(m)) return null; l.push(m); if (!m.padre) return l; } };
+  const activo = id => { const l = cadena(id); return !!l && l.every(m => m.estado === "activo"); }; // si se para a un canal, se para también a su gente
+  const bajo = id => [...todos.keys()].filter(x => x !== id && cadena(x)?.some(m => m.id === id));
+  return { todos, cadena, activo, bajo };
+}
+
+// Quién entra, con su correo ya comprobado por Cloudflare Access. null: no tiene acceso
+export async function identifica(req, env, correo) {
+  const c = String(correo || "").toLowerCase(), a = await arbol(env), jefe = !!c && jefes(env).includes(c);
+  const como = jefe && new RegExp(`(?:^|;\\s*)${GALLETA}=([a-f0-9-]{36})`).exec(req.headers.get("cookie") || "")?.[1];
+  // Quien lleva la web puede ver el panel como lo ve otro, con los permisos de ese otro
+  const m = como ? a.todos.get(como) : jefe ? null : [...a.todos.values()].find(x => x.correo === c);
+  if (jefe && !m) return { ...a, jefe: true, id: null, nombre: "Tú", ids: [...a.todos.keys()], v: "*" };
+  if (!m || (!jefe && !a.activo(m.id))) return null;
+  const ids = [m.id, ...a.bajo(m.id)];
+  return { ...a, jefe: false, id: m.id, nombre: m.nombre, como: jefe, ids, v: JSON.stringify(ids) };
+}
+// Condición para las consultas. Lleva siempre un solo dato: y.v
+export const suyo = (y, columna) => y.jefe ? "? = '*'" : `${columna} IN (SELECT value FROM json_each(?))`;
+export const deQuien = (y, canal) => canal === y.id ? "" : canal ? y.todos.get(canal)?.nombre || "" : "";
+
+// ---------- Pasar una solicitud o un cliente ----------
+const llano = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const coincide = (m, lugar) => !!lugar && llano(m.zona).split(/[,;/]| y /).map(x => x.trim()).filter(x => x.length > 2).some(z => llano(lugar).includes(z));
+const destinos = y => y.ids.filter(x => x !== y.id && y.activo(x)).map(x => y.todos.get(x));
+const ruta = (y, id) => { const l = y.cadena(id) || []; const i = l.findIndex(m => m.id === y.id); return (i < 0 ? l : l.slice(0, i)).reverse().map(m => m.nombre).join(" › "); };
+
+export async function cajaPase(env, y, tipo, x, lugar = "") {
+  const { results } = await env.DB.prepare("SELECT * FROM pases WHERE ref = ? ORDER BY cuando DESC, rowid DESC LIMIT 10").bind(x.id).all();
+  const quien = c => c === null ? (y.jefe ? "ti" : "la central") : c === y.id ? "ti" : y.ids.includes(c) ? y.todos.get(c).nombre : "otra persona";
+  const l = destinos(y).filter(m => m.id !== x.canal).map(m => ({ m, bien: coincide(m, lugar) })).sort((a, b) => b.bien - a.bien || ruta(y, a.m.id).localeCompare(ruta(y, b.m.id), "es"));
+  const op = l.map(({ m, bien }) => `<option value="${esc(m.id)}">${esc(ruta(y, m.id))}${m.zona ? ` (${esc(m.zona)})` : ""}${bien ? ", es su zona" : ""}</option>`).join(""), mio = x.canal === y.id;
+  if (!op && mio && !results.length) return "";
+  return `<h2>¿Quién lo lleva?</h2><p><b>${mio ? "Tú" : esc(y.todos.get(x.canal)?.nombre || "Tú")}</b></p>${op || !mio ? `<form class="campos" method="post" action="/panel/equipo/pasar"><input type="hidden" name="tipo" value="${tipo}"><input type="hidden" name="id" value="${esc(x.id)}"><label>Pasar a<select name="a" required><option value="">Elige</option>${mio ? "" : `<option value="yo">A mí</option>`}${op}</select></label><button>Pasar</button></form>` : ""}${results.length ? `<p class="s" style="margin-top:14px">${results.map(p => `${fecha(p.cuando)}: de ${esc(quien(p.de))} a ${esc(quien(p.a))}`).join("<br>")}</p>` : ""}`;
+}
+
+async function pasa(req, env, y) {
+  const f = await req.formData(), tipo = f.get("tipo") === "cliente" ? "cliente" : "solicitud", tabla = tipo === "cliente" ? "clientes" : "solicitudes", a = f.get("a") === "yo" ? y.id : String(f.get("a"));
+  if (a !== y.id && !destinos(y).some(m => m.id === a)) return no("No puedes pasarlo a esa persona", 403);
+  const x = await env.DB.prepare(`SELECT * FROM ${tabla} WHERE id = ? AND ${suyo(y, "canal")}${tipo === "solicitud" ? " AND estado <> 'incompleta'" : ""}`).bind(String(f.get("id")), y.v).first();
+  if (!x) return no();
+  const ir = tipo === "cliente" ? `/panel/clientes/${x.id}` : `/panel/${x.id}`;
+  if (x.canal === a) return vuelve(ir);
+  // La solicitud, su ficha de cliente y su resultado van siempre juntos
+  const sol = tipo === "solicitud" ? x.id : JSON.parse(x.consentimiento).solicitud || "", cl = tipo === "cliente" ? x.id : "", por = y.como ? null : y.id, ahora = Date.now();
+  const deCliente = `(id = ?2 OR (?3 <> '' AND json_extract(consentimiento, '$.solicitud') = ?3))`;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO pases (ref, de, a, por, cuando) SELECT id, canal, ?1, ?4, ?5 FROM clientes WHERE ${deCliente} AND canal IS NOT ?1 UNION ALL SELECT id, canal, ?1, ?4, ?5 FROM solicitudes WHERE id = ?3 AND canal IS NOT ?1`).bind(a, cl, sol, por, ahora),
+    env.DB.prepare(`UPDATE clientes SET canal = ?1 WHERE ${deCliente}`).bind(a, cl, sol),
+    env.DB.prepare("UPDATE solicitudes SET canal = ? WHERE id = ?").bind(a, sol),
+    env.DB.prepare("UPDATE resultados SET canal = ? WHERE ref = ? AND clase <> 'estudio'").bind(a, sol),
+  ]);
+  if (a && a !== y.id) await avisa(env, y.todos.get(a), tipo, x, ir).catch(e => console.error("aviso de pase", e.message));
+  return vuelve(ir);
+}
+// Sin datos de la persona. En pruebas, o si es inventado, no sale nada hacia fuera: llega a quien lleva la web
+async function avisa(env, m, tipo, x, ir) {
+  const prueba = env.MODO !== "real" || x.modo !== "real" || !!m.inventado, que = tipo === "cliente" ? "un cliente" : "una solicitud";
+  await escribe(env, prueba ? env.AVISO_PARA : m.correo, `${prueba ? `[Prueba, para ${m.nombre}] ` : ""}Te han pasado ${que}`, `Hola, ${m.nombre}:`, `Te han pasado ${que}. Entra en tu panel para verlo:`, `${env.WEB}${ir}`);
+}
+const escribe = (env, para, asunto, hola, texto, url) => enviaInterno(env, para, { asunto, texto: `${hola}\n\n${texto}\n${url}\n`, html: `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><body style="font:17px/1.5 Helvetica,Arial,sans-serif;color:#052a1b"><p>${esc(hola)}</p><p>${esc(texto)}</p><p><a href="${esc(url)}" style="color:#087a45;font-weight:bold">Abrir</a></p></body></html>` });
+
+// ---------- Página Equipo ----------
+const ESTILO = `<style>.eq li{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:center;border-top:1px solid #cfe0d7;padding:14px 0}.eq li>div{flex:1 1 300px}.eq b{font-size:18px;overflow-wrap:anywhere}.eq span{display:block;color:#4a6458}.eq form{margin:0}.eq .bt{margin:0;display:flex;align-items:center}.ac{display:flex;flex-wrap:wrap;gap:10px}</style>`;
+const orden = (y, padre, nivel = 0) => [...y.todos.values()].filter(m => m.padre === padre).flatMap(m => [{ m, nivel }, ...orden(y, m.id, nivel + 1)]);
+
+function ficha(y, m, padre, boton) {
+  const prohibidos = m ? [m.id, ...y.bajo(m.id)] : [], op = [[y.id ?? "", "De ti"], ...orden(y, y.id).filter(x => x.m.estado !== "pedido" && !prohibidos.includes(x.m.id)).map(x => [x.m.id, `${"— ".repeat(x.nivel)}${x.m.nombre}`])];
+  return `<form class="campos" method="post"><label>Nombre<input name="nombre" maxlength="60" value="${esc(m?.nombre)}" required></label><label>Correo con el que entra<input type="email" name="correo" maxlength="200" value="${esc(m?.correo)}" required></label><label>Zona (opcional)<input name="zona" maxlength="120" value="${esc(m?.zona)}" placeholder="Gijón, Avilés"></label><label>Depende de<select name="padre">${op.map(([v, t]) => `<option value="${esc(v)}"${v === (padre ?? "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label><button>${boton}</button></form>`;
+}
+function leeFicha(f, y, m) {
+  const d = { nombre: limpio(f.get("nombre"), 60), correo: limpio(f.get("correo"), 200).toLowerCase(), zona: limpio(f.get("zona"), 120), padre: String(f.get("padre") || "") || null };
+  if (d.nombre.length < 2) return { error: "Falta el nombre." };
+  if (!CORREO.test(d.correo)) return { error: "Revisa el correo." };
+  if (d.padre !== y.id && (!y.ids.includes(d.padre) || y.todos.get(d.padre).estado === "pedido")) return { error: "Elige de quién depende." };
+  if (m && [m.id, ...y.bajo(m.id)].includes(d.padre)) return { error: "No puede depender de sí mismo ni de su propia gente." };
+  return d;
+}
+
+// Un canal ve a su gente y pide a alguien nuevo. Dar el visto bueno, cambiar, parar o quitar, solo quien lleva la web
+export async function panelEquipo(req, env, url, p, y) {
+  const post = req.method === "POST";
+  if (p[0] === "salir" && post) return vuelve("/panel/equipo", { "set-cookie": `${GALLETA}=; Path=/panel; Max-Age=0; Secure; HttpOnly; SameSite=Lax` });
+  if (p[0] === "pasar" && post) return pasa(req, env, y);
+  const mal = t => pagina("Revisa los datos", `<h1>${esc(t)}</h1><p><a href="${esc(url.pathname)}">Volver</a></p>`, 400);
+  const ocupado = async (d, id) => jefes(env).includes(d.correo) || !!await env.DB.prepare("SELECT 1 FROM miembros WHERE correo = ? AND id <> ?").bind(d.correo, id).first();
+
+  if (!p.length) {
+    const cuenta = async q => new Map((await env.DB.prepare(q).bind(y.v).all()).results.map(r => [r.canal, r.n]));
+    const [sin, si, cl] = await Promise.all([cuenta(`SELECT canal, count(*) n FROM solicitudes WHERE estado = 'nueva' AND ${suyo(y, "canal")} GROUP BY 1`), cuenta(`SELECT canal, count(DISTINCT grupo) n FROM resultados WHERE resultado = 'contratado' AND ${suyo(y, "canal")} GROUP BY 1`), cuenta(`SELECT canal, count(*) n FROM clientes WHERE ${suyo(y, "canal")} GROUP BY 1`)]);
+    const n = (v, uno, varios) => `${v || 0} ${v === 1 ? uno : varios}`, todos = orden(y, y.id), l = todos.filter(x => x.m.estado !== "pedido"), pide = todos.filter(x => x.m.estado === "pedido"), hay = [...y.todos.values()].some(m => m.inventado);
+    const b = (m, que, t, c = "") => `<form method="post" action="/panel/equipo/${m.id}/${que}"><button class="${c}">${t}</button></form>`, titulo = m => `<b>${esc(m.nombre)}</b>${m.inventado ? " (inventado)" : ""}`;
+    const fila = ({ m, nivel }) => `<li style="padding-left:${Math.min(nivel, 6) * 26}px"><div>${titulo(m)}<span>${[m.estado === "pausa" && "En pausa", m.zona && esc(m.zona), n(sin.get(m.id), "solicitud sin atender", "solicitudes sin atender"), n(cl.get(m.id), "cliente", "clientes"), n(si.get(m.id), "contrato", "contratos")].filter(Boolean).join(". ")}</span></div>${y.jefe ? `<div class="ac" style="flex:0 1 auto">${b(m, "ver", "Ver su panel", "g")}<a class="bt" href="/panel/equipo/${m.id}">Editar</a></div>` : ""}</li>`;
+    const nuevo = ({ m }) => `<li><div>${titulo(m)}<span>${[esc(m.correo), m.zona && esc(m.zona), m.padre !== y.id && `Lo pide ${esc(y.todos.get(m.padre)?.nombre)}`].filter(Boolean).join(". ")}</span></div><div class="ac" style="flex:0 1 auto">${y.jefe ? b(m, "aprobar", "Aprobar") + b(m, "rechazar", "Rechazar", "b") : "Esperando el visto bueno"}</div></li>`;
+    return pagina("Equipo", `${ESTILO}<h1>Equipo</h1><p>${y.jefe ? "Tú lo ves todo. Cada canal ve lo suyo y lo de su gente, nunca lo de otros." : "Ves todo lo tuyo y lo de tu gente. Ellos solo ven lo suyo."}</p>${pide.length ? `<h2>${y.jefe ? "Esperan tu visto bueno" : "Has pedido añadir"}</h2><ul class="eq">${pide.map(nuevo).join("")}</ul>${l.length ? "<h2>En el equipo</h2>" : ""}` : ""}${l.length ? `<ul class="eq">${l.map(fila).join("")}</ul>` : pide.length ? "" : "<p><b>Todavía no hay nadie.</b></p>"}<a class="bt p" href="/panel/equipo/nuevo">${y.jefe ? "Añadir canal o comercial" : "Pedir un comercial nuevo"}</a>${y.jefe && env.MODO === "prueba" ? `<br>${hay ? `<form method="post" action="/panel/equipo/quitar-inventados"><button class="b">Quitar lo inventado</button></form>` : `<form method="post" action="/panel/equipo/inventar"><button class="g">Crear un equipo inventado para probar</button></form>`}` : ""}`);
+  }
+  if (p[0] === "nuevo") {
+    if (!post) return y.jefe ? pagina("Añadir", `<h1>Añadir canal o comercial</h1>${ficha(y, null, y.id, "Añadir")}<p class="s" style="margin-top:20px">Al añadirlo aquí todavía no puede entrar: falta dar permiso a su correo en Cloudflare. Pídeselo a Claude cuando el bufete te diga qué tiene que firmar.</p>`)
+      : pagina("Pedir", `<h1>Pedir un comercial nuevo</h1><p>Se lo pasamos a quien lleva la web. Podrá entrar cuando dé el visto bueno.</p>${ficha(y, null, y.id, "Enviar")}`);
+    const d = leeFicha(await req.formData(), y);
+    if (d.error) return mal(d.error);
+    if (await ocupado(d, "")) return mal("Ese correo no se puede usar. Prueba con otro.");
+    if (!y.jefe && y.ids.filter(x => y.todos.get(x).estado === "pedido").length >= 20) return mal("Tienes muchas peticiones esperando. Espera a que las revisen.");
+    await env.DB.prepare("INSERT INTO miembros (id, padre, nombre, correo, zona, estado, inventado, creado) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), d.padre, d.nombre, d.correo, d.zona, y.jefe ? "activo" : "pedido", y.todos.get(d.padre)?.inventado ?? 0, Date.now()).run();
+    if (!y.jefe) await escribe(env, env.AVISO_PARA, `${y.nombre} quiere añadir a alguien a su equipo`, "Hola:", "Apruébalo o recházalo desde tu panel:", `${env.WEB}/panel/equipo`).catch(e => console.error("aviso de equipo", e.message));
+    return vuelve("/panel/equipo");
+  }
+  if (!y.jefe) return no();
+  if (["inventar", "quitar-inventados"].includes(p[0])) {
+    if (!post || env.MODO !== "prueba") return no();
+    await (p[0] === "inventar" ? inventa : quitaInventado)(env, y);
+    return vuelve("/panel/equipo");
+  }
+  const m = y.todos.get(p[0]);
+  if (!m) return no();
+  const cambia = (de, a) => env.DB.prepare("UPDATE miembros SET estado = ? WHERE id = ? AND estado = ?").bind(a, m.id, de).run();
+  if (m.estado === "pedido") {
+    if (p[1] === "aprobar" && post) await cambia("pedido", "activo");
+    else if (p[1] === "rechazar" && post) await env.DB.prepare("DELETE FROM miembros WHERE id = ? AND estado = 'pedido'").bind(m.id).run();
+    else return no();
+    return vuelve("/panel/equipo");
+  }
+  if (p[1] === "ver" && post) return vuelve("/panel", { "set-cookie": `${GALLETA}=${m.id}; Path=/panel; Max-Age=28800; Secure; HttpOnly; SameSite=Lax` });
+  if (p[1] === "pausa" && post) { await cambia(m.estado, m.estado === "pausa" ? "activo" : "pausa"); return vuelve(`/panel/equipo/${m.id}`); }
+  if (p[1] === "quitar") {
+    if (!post) return pagina("Quitar", `<h1>¿Quitar a ${esc(m.nombre)}?</h1><p>Deja de tener acceso. Sus solicitudes, sus clientes, sus estudios y su gente pasan a ${m.padre ? esc(y.todos.get(m.padre)?.nombre) : "ti"}. No se puede deshacer.</p><form method="post"><button class="b">Sí, quitar</button></form>`);
+    await env.DB.batch(quita(env, m)); return vuelve("/panel/equipo");
+  }
+  if (p[1]) return no();
+  if (!post) return pagina(m.nombre, `<h1>${esc(m.nombre)}</h1>${m.estado === "pausa" ? `<p class="av">En pausa: no puede entrar, ni su gente.</p>` : ""}${ficha(y, m, m.padre, "Guardar")}<form method="post" action="/panel/equipo/${m.id}/pausa"><button class="g">${m.estado === "pausa" ? "Quitar la pausa" : "Poner en pausa"}</button></form><form action="/panel/equipo/${m.id}/quitar"><button class="b">Quitar del equipo</button></form>`);
+  const d = leeFicha(await req.formData(), y, m);
+  if (d.error) return mal(d.error);
+  if (await ocupado(d, m.id)) return mal("Ese correo ya está en el equipo.");
+  await env.DB.prepare("UPDATE miembros SET padre = ?, nombre = ?, correo = ?, zona = ? WHERE id = ?").bind(d.padre, d.nombre, d.correo, d.zona, m.id).run();
+  return vuelve("/panel/equipo");
+}
+// Lo que tenía pasa a quien está por encima
+const quita = (env, m) => [...["solicitudes", "clientes", "comparativas", "resultados"].map(t => env.DB.prepare(`UPDATE ${t} SET canal = (SELECT padre FROM miembros WHERE id = ?1) WHERE canal = ?1`).bind(m.id)),
+  env.DB.prepare("UPDATE miembros SET padre = (SELECT padre FROM miembros WHERE id = ?1) WHERE padre = ?1").bind(m.id), env.DB.prepare("DELETE FROM ajustes WHERE instr(clave, 'oferta@' || ? || ':') = 1").bind(m.id), env.DB.prepare("DELETE FROM miembros WHERE id = ?").bind(m.id)];
+
+// ---------- Equipo y solicitudes inventados, para probar ----------
+async function inventa(env, y) {
+  if ([...y.todos.values()].some(m => m.inventado)) return;
+  const id = () => crypto.randomUUID(), norte = id(), l = [
+    [norte, null, "Canal Norte de ejemplo", "norte", "Asturias, Cantabria"], [id(), norte, "Lucía, comercial de ejemplo", "lucia", "Gijón, Avilés"], [id(), norte, "Mateo, comercial de ejemplo", "mateo", "Oviedo"],
+    [id(), null, "Canal Centro de ejemplo", "centro", "Madrid"]];
+  const s = [["contrato", { nombre: "Carmen Inventada Gijón", correo: "carmen@example.com", telefono: "600000001", nif: "12345678Z", iban: "ES9121000418450200051332", firmaNombre: "Carmen Inventada Gijón", oferta: "Oferta de ejemplo", suministro: { cups: "ES0021000000000001RK", calle: "Calle Inventada", numero: "1", piso: "", cp: "33201", municipio: "Gijón" } }],
+    ["llamada", { nombre: "Pepe Inventado", telefono: "600000002", oferta: "Oferta de ejemplo" }], ["negocio", { nombre: "Bar Inventado", telefono: "600000003", negocio: "Bar o restaurante", oferta: "Estudio con factura" }]];
+  const ahora = Date.now();
+  await env.DB.batch([...l.map(([i, padre, nombre, c, zona]) => env.DB.prepare("INSERT INTO miembros (id, padre, nombre, correo, zona, estado, inventado, creado) VALUES (?, ?, ?, ?, ?, 'activo', 1, ?)").bind(i, padre, nombre, `${c}@example.com`, zona, ahora)),
+    ...s.map(([tipo, d]) => env.DB.prepare("INSERT INTO solicitudes (id, tipo, estado, modo, creada, avisada, token, datos) VALUES (?, ?, 'nueva', 'prueba', ?, 1, '', ?)").bind(id(), tipo, ahora, JSON.stringify({ ...d, texto: "ejemplo", inventada: true })))]);
+}
+async function quitaInventado(env, y) {
+  const suyas = "SELECT id FROM solicitudes WHERE json_extract(datos, '$.inventada') = 1 AND modo = 'prueba'";
+  await env.DB.batch([`DELETE FROM resultados WHERE ref IN (${suyas})`, `DELETE FROM pases WHERE ref IN (${suyas})`, "DELETE FROM solicitudes WHERE json_extract(datos, '$.inventada') = 1 AND modo = 'prueba'"].map(q => env.DB.prepare(q)));
+  for (const m of [...y.todos.values()].filter(m => m.inventado)) await env.DB.batch(quita(env, m));
+}
+
+// ---------- Cabecera de cada página, según quién la mira ----------
+export async function conMenu(r, y, url) {
+  if (!(r.headers.get("content-type") || "").startsWith("text/html")) return r;
+  const l = [["/panel", "Solicitudes"], ["/panel/clientes", "Clientes"], ["/panel/avisos", "Avisos"], ["/panel/estudio", "Estudios"], ...y.jefe ? [["/panel/facturas", "Facturas"], ["/panel/analisis", "Análisis"]] : [], ["/panel/equipo", "Equipo"]];
+  const nav = `<nav>${l.map(([u, t]) => `<a href="${u}"${url.pathname === u ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
+  const banda = y.como ? `<div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:#052a1b;color:#fff;padding:10px max(4vw,16px);font:600 16px Figtree,sans-serif"><span>Estás viendo el panel de ${esc(y.nombre)}. Lo que hagas aquí cuenta de verdad.</span><form method="post" action="/panel/equipo/salir" style="margin:0"><button style="min-height:40px;padding:6px 14px;background:#fff;color:#06402a">Volver al mío</button></form></div>` : "";
+  const h = new Headers(r.headers); h.delete("content-length"); h.delete("etag");
+  return new Response((await r.text()).replace(/<nav>[\s\S]*?<\/nav><\/header>/, () => `${nav}</header>${banda}`).replace("<body>", y.jefe ? "<body>" : "<body data-equipo>"), { status: r.status, headers: h });
+}

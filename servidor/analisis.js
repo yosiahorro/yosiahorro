@@ -1,5 +1,6 @@
 // Análisis de la web y de los estudios. Se guardan contadores por día y en qué acaba cada solicitud, sin datos de personas.
 import { hoyES, sumaMeses } from "./correo.js";
+import { deQuien, suyo } from "./equipo.js";
 import { esc, pagina } from "./pagina.js";
 
 const MESES_GUARDADOS = 25, MINIMO = 30; // con menos casos no se enseña un porcentaje: cada persona lo movería demasiado
@@ -48,23 +49,23 @@ export function viaDe(req, e) {
 }
 
 // ---------- En qué acaba cada solicitud y cada estudio ----------
-const INSERTA = "INSERT INTO resultados (id, ref, clase, modo, dia, ambito, energia, compania, oferta, origen, comparo, ahorro, grupo) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
+const INSERTA = "INSERT INTO resultados (id, ref, clase, modo, dia, ambito, energia, compania, oferta, origen, comparo, ahorro, grupo, canal) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
 export async function anotaSolicitud(env, s) {
   const d = JSON.parse(s.datos), t = d.tarifa, v = d.via || {}, id = crypto.randomUUID();
-  await env.DB.prepare(`${INSERTA} ON CONFLICT DO NOTHING`).bind(id, s.id, s.tipo, s.modo, hoyES(s.creada), s.tipo === "negocio" ? "negocio" : t?.ambito || v.ambito || "hogar", t ? t.peaje === "3.0TD" ? "luz3" : t.energia : "", t?.datos.compania || "", t ? `${t.datos.compania}, ${t.datos.tarifa}` : "", v.origen || "directa", v.comparo ? 1 : 0, null, id).run();
+  await env.DB.prepare(`${INSERTA} ON CONFLICT DO NOTHING`).bind(id, s.id, s.tipo, s.modo, hoyES(s.creada), s.tipo === "negocio" ? "negocio" : t?.ambito || v.ambito || "hogar", t ? t.peaje === "3.0TD" ? "luz3" : t.energia : "", t?.datos.compania || "", t ? `${t.datos.compania}, ${t.datos.tarifa}` : "", v.origen || "directa", v.comparo ? 1 : 0, null, id, s.canal ?? null).run();
 }
 const DE_EJEMPLO = /\bde ejemplo$/i;
-export async function anotaEstudio(env, ref, c) {
+export async function anotaEstudio(env, ref, c, canal = null) {
   if (DE_EJEMPLO.test(c.nombre)) return;
   const f = c.campos, ambito = f.s === "negocio" ? "negocio" : "hogar", energia = f.k === "gas" ? "gas" : ambito === "negocio" && f.peaje !== "2" ? `luz${f.peaje === "6" ? 6 : 3}` : "luz";
   const compania = (f.compania || "").trim().slice(0, 40), oferta = [compania, (f.tarifa || "").trim().slice(0, 50)].filter(Boolean).join(", "), ahorro = Math.round(c.anual / 10) * 10;
   // Varios estudios al mismo cliente cuentan como un cliente. El nombre se mira en la copia de 7 días y no pasa a la estadística
-  const ya = await env.DB.prepare("SELECT r.grupo FROM comparativas c JOIN resultados r ON r.ref = c.id WHERE c.id <> ?1 AND r.resultado = 'pendiente' AND r.ambito = ?2 AND r.energia = ?3 AND json_extract(c.datos, '$.nombre') = ?4 COLLATE NOCASE LIMIT 1").bind(ref, ambito, energia, c.nombre).first();
+  const ya = await env.DB.prepare("SELECT r.grupo FROM comparativas c JOIN resultados r ON r.ref = c.id WHERE c.id <> ?1 AND r.resultado = 'pendiente' AND r.ambito = ?2 AND r.energia = ?3 AND json_extract(c.datos, '$.nombre') = ?4 COLLATE NOCASE AND c.canal IS ?5 LIMIT 1").bind(ref, ambito, energia, c.nombre, canal).first();
   const id = crypto.randomUUID(), grupo = ya?.grupo || id;
   await env.DB.batch([
     // La misma oferta repetida para el mismo cliente es una corrección: vale la última
     env.DB.prepare("DELETE FROM resultados WHERE grupo = ? AND oferta = ? AND resultado = 'pendiente' AND ref <> ?").bind(grupo, oferta, ref),
-    env.DB.prepare(`${INSERTA} ON CONFLICT (ref) DO UPDATE SET ambito = excluded.ambito, energia = excluded.energia, compania = excluded.compania, oferta = excluded.oferta, ahorro = excluded.ahorro`).bind(id, ref, "estudio", "real", hoyES(), ambito, energia, compania, oferta, "panel", 0, ahorro, grupo),
+    env.DB.prepare(`${INSERTA} ON CONFLICT (ref) DO UPDATE SET ambito = excluded.ambito, energia = excluded.energia, compania = excluded.compania, oferta = excluded.oferta, ahorro = excluded.ahorro`).bind(id, ref, "estudio", "real", hoyES(), ambito, energia, compania, oferta, "panel", 0, ahorro, grupo, canal),
   ]);
 }
 // Al borrar los datos de una persona, la estadística se queda sin nada que la una a ella
@@ -100,24 +101,24 @@ export const botones = (r, vuelve) => {
   return `<form method="post" action="/panel/analisis/marcar" class="mar"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="vuelve" value="${esc(vuelve)}">${r.resultado === "pendiente" ? b("contratado", "Contratado") + b("perdido", "Perdido", "g") + b("excluido", "No cuenta", "g") : `<b>${textoResultado(r.resultado)}</b>${b("pendiente", "Deshacer", "g")}`}</form>`;
 };
 
-const ENERGIA = { luz: "Luz", luz3: "Luz 3.0TD", luz6: "Luz 6.1TD", gas: "Gas" }, CLASE = { contrato: "Pidió contrato", llamada: "Pidió llamada", negocio: "Pidió estudio en la web", estudio: "Estudio tuyo" };
+const ENERGIA = { luz: "Luz", luz3: "Luz 3.0TD", luz6: "Luz 6.1TD", gas: "Gas" }, CLASE = { contrato: "Pidió contrato", llamada: "Pidió llamada", negocio: "Pidió estudio en la web", estudio: "Estudio del panel" };
 const dia = d => d.split("-").reverse().join("/"), nf = (n, d = 0) => n.toLocaleString("es-ES", { maximumFractionDigits: d, useGrouping: "always" }), num = (n, uno, varios) => `${nf(n)} ${n === 1 ? uno : varios}`;
 
-async function paginaMarcar(req, env) {
+async function paginaMarcar(req, env, y) {
   if (req.method === "POST") {
-    const f = await req.formData(), r = await env.DB.prepare("SELECT id, ref, grupo FROM resultados WHERE id = ?").bind(String(f.get("id"))).first(), v = String(f.get("r"));
+    const f = await req.formData(), r = await env.DB.prepare(`SELECT id, ref, grupo FROM resultados WHERE id = ? AND ${suyo(y, "canal")}`).bind(String(f.get("id")), y.v).first(), v = String(f.get("r"));
     if (!r || !Object.hasOwn(RESULTADO, v)) return pagina("No existe", "<h1>Ya no está en la lista</h1><p><a href='/panel/analisis/marcar'>Volver</a></p>", 404);
     await marca(env, r, v);
     return new Response(null, { status: 303, headers: { location: f.get("vuelve") === "solicitud" && r.ref ? `/panel/${r.ref}` : "/panel/analisis/marcar" } });
   }
   const { results: l } = await env.DB.prepare(`SELECT r.*, json_extract(c.datos, '$.nombre') AS cliente, coalesce(json_extract(s.datos, '$.nombre'), json_extract(s.datos, '$.titular.nombre'), json_extract(s.datos, '$.correo')) AS persona
     FROM resultados r LEFT JOIN comparativas c ON r.clase = 'estudio' AND c.id = r.ref LEFT JOIN solicitudes s ON r.clase <> 'estudio' AND s.id = r.ref
-    WHERE r.resultado = 'pendiente' OR r.cerrado >= ? ORDER BY r.resultado = 'pendiente' DESC, coalesce(r.cerrado, r.dia) DESC, r.dia DESC LIMIT 300`).bind(sumaMeses(hoyES(), -1)).all();
-  const fila = r => { const quien = r.cliente || r.persona; return `<li><div><b>${quien ? esc(quien) : "Cliente ya borrado"}</b><span>${CLASE[r.clase]} el ${dia(r.dia)}. ${[r.ambito === "negocio" ? "Negocio" : "Hogar", ENERGIA[r.energia], esc(r.oferta), r.ahorro ? `unos ${nf(r.ahorro)} € al año` : ""].filter(Boolean).join(", ")}${r.modo === "prueba" ? ". <b>Prueba</b>" : ""}</span>${r.ref && r.clase !== "estudio" ? `<a href="/panel/${esc(r.ref)}">Ver solicitud</a>` : ""}</div>${botones(r, "marcar")}</li>`; };
+    WHERE (r.resultado = 'pendiente' OR r.cerrado >= ?) AND ${suyo(y, "r.canal")} ORDER BY r.resultado = 'pendiente' DESC, coalesce(r.cerrado, r.dia) DESC, r.dia DESC LIMIT 300`).bind(sumaMeses(hoyES(), -1), y.v).all();
+  const fila = r => { const quien = r.cliente || r.persona; return `<li><div><b>${quien ? esc(quien) : "Cliente ya borrado"}</b><span>${deQuien(y, r.canal) ? `${esc(deQuien(y, r.canal))}. ` : ""}${CLASE[r.clase]} el ${dia(r.dia)}. ${[r.ambito === "negocio" ? "Negocio" : "Hogar", ENERGIA[r.energia], esc(r.oferta), r.ahorro ? `unos ${nf(r.ahorro)} € al año` : ""].filter(Boolean).join(", ")}${r.modo === "prueba" ? ". <b>Prueba</b>" : ""}</span>${r.ref && r.clase !== "estudio" ? `<a href="/panel/${esc(r.ref)}">Ver solicitud</a>` : ""}</div>${botones(r, "marcar")}</li>`; };
   const pend = l.filter(r => r.resultado === "pendiente"), cerr = l.filter(r => r.resultado !== "pendiente");
   return pagina("Marcar contratos", `${ESTILO}<h1>¿En qué acabó cada uno?</h1><p class="s">Marca «Contratado» o «Perdido» cuando lo sepas. «No cuenta» es para pruebas y repetidos. Si un cliente tenía varios estudios, basta con marcar el que contrató.</p>
 ${pend.length ? `<ul class="lm">${pend.map(fila).join("")}</ul>` : "<p><b>Está todo marcado.</b></p>"}${cerr.length ? `<h2>Marcados en el último mes</h2><ul class="lm">${cerr.map(fila).join("")}</ul>` : ""}
-<p class="s">El nombre desaparece cuando se borran sus datos: a los 7 días en los estudios y a los ${Number(env.DIAS)} en las solicitudes. Después puedes seguir marcándolo por la fecha, la oferta y el ahorro.</p><p><a class="bt" href="/panel/analisis">Ver el análisis</a></p>`);
+<p class="s">El nombre desaparece cuando se borran sus datos: a los 7 días en los estudios y a los ${Number(env.DIAS)} en las solicitudes. Después puedes seguir marcándolo por la fecha, la oferta y el ahorro.</p>${y.jefe ? `<p><a class="bt" href="/panel/analisis">Ver el análisis</a></p>` : ""}`);
 }
 
 // ---------- Cuentas ----------
@@ -183,7 +184,7 @@ function cuerpo(datos, ambito, per) {
   // Conversiones
   const celda = (filas, base) => { const c = conversion(filas), t = base ?? c.total, p = pct(c.si, t); if (!t) return `<span class="s">Sin datos</span>`; return `<span class="cv">${p || `${nf(c.si)} de ${nf(t)}`}</span><span class="s">${p ? `${nf(c.si)} de ${nf(t)}. ` : ""}${c.pendientes ? `${nf(c.pendientes)} sin marcar` : p ? "" : "Pocos datos para un %"}</span>`; };
   const de = (R, c) => R.web.filter(r => r.clase === c), comp = R => R.web.filter(r => r.comparo);
-  const que = [["De comparar su factura a contrato", R => celda(comp(R), R.cuenta("compara"))], ["De enviar sus datos a contrato", R => celda(de(R, "contrato"))], ["De pedir una llamada a contrato", R => celda(de(R, "llamada"))], ["De pedir un estudio en la web a contrato", R => R === H ? `<span class="s">Solo negocios</span>` : celda(de(R, "negocio"))], ["De estudio tuyo a contrato", R => celda(R.estudios)]];
+  const que = [["De comparar su factura a contrato", R => celda(comp(R), R.cuenta("compara"))], ["De enviar sus datos a contrato", R => celda(de(R, "contrato"))], ["De pedir una llamada a contrato", R => celda(de(R, "llamada"))], ["De pedir un estudio en la web a contrato", R => R === H ? `<span class="s">Solo negocios</span>` : celda(de(R, "negocio"))], ["De estudio del panel a contrato", R => celda(R.estudios)]];
   const conv = tabla(["", ...ambito !== "negocio" ? ["Hogar"] : [], ...ambito !== "hogar" ? ["Negocio"] : []], que.map(([t, f]) => [t, ...ambito !== "negocio" ? [f(H)] : [], ...ambito !== "hogar" ? [f(N)] : []]));
   // Embudo
   const env = comp({ web }), v = [["Visitas", cuenta("visita")], ["Empiezan a rellenar su factura", cuenta("empieza")], ["Comparan", cuenta("compara")], ["Pulsan una oferta", cuenta("interes")], ["Envían una solicitud", env.length], ["Contratan", conversion(env).si]];
@@ -216,7 +217,7 @@ ${seccion("Evolución", "", evolucion(datos.dias, per, ambito))}
 ${seccion("De dónde vienen", "Para saber qué red funciona, pon en cada perfil el enlace con su nombre: yosiahorro.com/?de=instagram, ?de=whatsapp, ?de=tiktok, ?de=qr. Sin eso, muchas visitas salen como directas.", ors.length ? tabla(["Origen", "Visitas", "Comparan", "Solicitudes", "Contratos"], ors) + tabla(["Dispositivo", "Visitas", "Comparan", "Comparten"], disp) : sin("Todavía no hay visitas en estas fechas."))}
 ${seccion("Dónde abandonan", "Cuántas personas rellenan cada dato. Donde la barra cae de golpe es donde se van.", ab.length ? `<div class="dos">${ab.join("")}</div>${errores.length ? `<h3 style="margin-top:28px">Datos que más se rechazan al enviar</h3>${tabla(["Dato", "Veces"], errores)}` : ""}` : sin("Todavía no ha empezado nadie a rellenar."))}
 ${seccion("Qué ofertas interesan", "Los clics son de personas que han visto la oferta en la comparativa, en destacadas o en la oferta del mes.", (ofs.length ? tabla(["Oferta", "Comparar", "Contrato", "Llamada o estudio", "Compartir", "Solicitudes", "Contratos"], ofs) : sin("Todavía no se ha pulsado ninguna.")) + (cuenta("comparte") ? `<p class="s" style="margin-top:14px">Veces que se han compartido: ${agrupa("comparte").map(([d, n]) => `${nf(n)} por ${{ whatsapp: "WhatsApp", enlace: "enlace copiado", imagen: "imagen" }[d]}`).join(", ")}. ${num(cuenta("visita", x => x.origen === "compartida"), "visita llegó", "visitas llegaron")} por una oferta compartida.</p>` : ""))}
-${seccion("Tus estudios", "Los que descargas o compartes desde el panel. Los de ejemplo no cuentan, ni los que borras a mano sin marcar.", estudios.length ? `<p>${num(estudios.length, "estudio", "estudios")} para ${num(ce.total, "cliente", "clientes")}, con un ahorro medio de ${media(estudios) || "0 €"} al año.</p>${tabla(["Para", "Estudios", "Clientes", "Ahorro medio al año", "Contratos"], tipos)}<h3 style="margin-top:28px">Por compañía</h3>${tabla(cabE("Compañía"), por("compania"))}<details><summary>Ver por tarifa</summary>${tabla(cabE("Tarifa"), por("oferta"))}</details>` : sin("Todavía no hay estudios en estas fechas."))}
+${seccion("Estudios del panel", "Los que tú y tu equipo descargáis o compartís. Los de ejemplo no cuentan, ni los que borras a mano sin marcar.", estudios.length ? `<p>${num(estudios.length, "estudio", "estudios")} para ${num(ce.total, "cliente", "clientes")}, con un ahorro medio de ${media(estudios) || "0 €"} al año.</p>${tabla(["Para", "Estudios", "Clientes", "Ahorro medio al año", "Contratos"], tipos)}<h3 style="margin-top:28px">Por compañía</h3>${tabla(cabE("Compañía"), por("compania"))}<details><summary>Ver por tarifa</summary>${tabla(cabE("Tarifa"), por("oferta"))}</details>` : sin("Todavía no hay estudios en estas fechas."))}
 <details class="ap"><summary>Qué cuenta y qué no se puede saber</summary><ul style="list-style:disc;padding-left:20px;max-width:70ch">
 <li>No hay cookies de seguimiento ni se guarda quién es cada visita. Si alguien compara hoy y vuelve mañana, son dos visitas, y si pide el contrato mañana sin volver a comparar no suma en «de comparar a contrato». La conversión real es algo mayor.</li>
 <li>Los contratos se cuentan en la fecha en que llegó la solicitud o se hizo el estudio, no en la que firmaron.</li>
@@ -240,8 +241,9 @@ function ejemplo(hoy) {
   return { medidas, dias, res };
 }
 
-export async function panelAnalisis(req, env, url, p) {
-  if (p[0] === "marcar" && p.length === 1) return paginaMarcar(req, env);
+export async function panelAnalisis(req, env, url, p, y) {
+  if (p[0] === "marcar" && p.length === 1) return paginaMarcar(req, env, y);
+  if (!y.jefe) return pagina("No existe", "<h1>No existe</h1>", 404); // las cifras de toda la web, solo quien la lleva
   if (p.length || req.method !== "GET") return pagina("No existe", "<h1>No existe</h1><p><a href='/panel/analisis'>Volver</a></p>", 404);
   const q = url.searchParams, hoy = hoyES(), muestra = q.get("ejemplo") === "1", ambito = ["hogar", "negocio"].includes(q.get("a")) ? q.get("a") : "", per = muestra ? { p: "30", desde: masDias(hoy, -29), hasta: hoy } : periodo(q, hoy), modo = ["prueba", "real"].includes(q.get("m")) ? q.get("m") : env.MODO === "real" ? "real" : "prueba";
   const datos = muestra ? ejemplo(hoy) : await lee(env, modo, per), pend = muestra ? 0 : (await env.DB.prepare("SELECT count(DISTINCT grupo) n FROM resultados WHERE resultado = 'pendiente' AND (clase = 'estudio' OR modo = ?)").bind(modo).first()).n;

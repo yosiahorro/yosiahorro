@@ -5,6 +5,7 @@ import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { anotaSolicitud, botones, caducaAnalisis, marcaNavegador, mide, panelAnalisis, resultadoDe, suelta, textoResultado, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
+import { cajaPase, conMenu, deQuien, identifica, panelEquipo, suyo } from "./equipo.js";
 import { facturas } from "./facturas.js";
 import { informe } from "./informe.js";
 import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
@@ -122,7 +123,7 @@ async function conTarifa(env, origen, e, d) {
 async function borra(env, id) {
   const { results } = await env.DB.prepare("SELECT clave FROM archivos WHERE solicitud = ?").bind(id).all();
   if (results.length) await env.ARCHIVOS.delete(results.map(r => r.clave));
-  await env.DB.batch([suelta(env, id), env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM envios WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
+  await env.DB.batch([suelta(env, id), env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM envios WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM pases WHERE ref = ?").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
 }
 
 // El aviso no lleva nombre, teléfono, DNI ni cuenta: solo dice que hay algo nuevo y dónde verlo
@@ -237,20 +238,24 @@ export async function quien(req, env) {
   try { return (await jwtVerify(t, claves, { issuer: emisor, audience: env.ACCESO_AUD })).payload.email || null; } catch { return null; }
 }
 
-export async function panel(req, env, url) {
+// y: quién entra y qué puede ver, según identifica() en equipo.js. Todo lo que se lee o se cambia aquí pasa por suyo(y, …)
+export async function panel(req, env, url, y) {
   const p = url.pathname.split("/").slice(2).filter(Boolean);
   if (req.method === "POST" && req.headers.get("origin") !== url.origin) return pagina("No permitido", "<h1>No permitido</h1>", 403);
-  if (p[0] === "clientes") return panelClientes(req, env, url, p.slice(1));
-  if (p[0] === "analisis") return panelAnalisis(req, env, url, p.slice(1));
-  if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1));
-  if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return facturas(req, env, url, p);
-  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p);
+  if (p[0] === "equipo") return panelEquipo(req, env, url, p.slice(1), y);
+  if (p[0] === "clientes") return panelClientes(req, env, url, p.slice(1), y);
+  if (p[0] === "analisis") return panelAnalisis(req, env, url, p.slice(1), y);
+  if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1), y);
+  if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return !y.jefe ? pagina("No existe", "<h1>No existe</h1>", 404) : facturas(req, env, url, p);
+  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) {
-    const { results } = await env.DB.prepare("SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.datos, r.resultado, c.estado crm, c.situacion FROM solicitudes s LEFT JOIN resultados r ON r.ref = s.id LEFT JOIN envios c ON c.solicitud = s.id WHERE s.estado <> 'incompleta' ORDER BY s.estado = 'hecha', s.creada DESC LIMIT 300").all();
-    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.titular?.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}</span><span>${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.resultado && s.resultado !== "pendiente" ? `<br>${textoResultado(s.resultado)}` : s.estado === "hecha" ? "<br>Hecha" : ""}${s.crm ? `<br>${textoEnvio({ estado: s.crm, situacion: s.situacion })}` : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
+    const { results } = await env.DB.prepare(`SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.canal, s.datos, r.resultado, c.estado crm, c.situacion FROM solicitudes s LEFT JOIN resultados r ON r.ref = s.id LEFT JOIN envios c ON c.solicitud = s.id WHERE s.estado <> 'incompleta' AND ${suyo(y, "s.canal")} ORDER BY s.estado = 'hecha', s.creada DESC LIMIT 300`).bind(y.v).all();
+    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.titular?.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}</span><span>${deQuien(y, s.canal) ? `<b>${esc(deQuien(y, s.canal))}</b><br>` : ""}${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.resultado && s.resultado !== "pendiente" ? `<br>${textoResultado(s.resultado)}` : s.estado === "hecha" ? "<br>Hecha" : ""}${s.crm ? `<br>${textoEnvio({ estado: s.crm, situacion: s.situacion })}` : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
   }
-  const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta'").bind(p[0]).first();
+  const s = await env.DB.prepare(`SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta' AND ${suyo(y, "canal")}`).bind(p[0], y.v).first();
   if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel'>Volver</a></p>", 404);
+  // Borrar y tocar el envío al CRM, solo quien lleva la web
+  if (!y.jefe && ["borrar", "crm-repetir", "crm-dentro"].includes(p[1])) return pagina("No permitido", "<h1>No permitido</h1>", 403);
   if (req.method === "POST") {
     if (p[1] === "borrar") await borra(env, s.id);
     else if (p[1] === "hecha") await env.DB.prepare("UPDATE solicitudes SET estado = CASE estado WHEN 'hecha' THEN 'nueva' ELSE 'hecha' END WHERE id = ?").bind(s.id).run();
@@ -267,9 +272,9 @@ export async function panel(req, env, url) {
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   let r = await resultadoDe(env, s.id); if (!r) { await anotaSolicitud(env, s); r = await resultadoDe(env, s.id); }
   return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${d.titular ? fila("Titular", d.titular.tipo === "sociedad" ? "Sociedad" : "Autónomo") + fila(d.titular.tipo === "sociedad" ? "Razón social" : "Nombre", esc(d.titular.nombre)) + fila(d.titular.tipo === "sociedad" ? "CIF" : "NIF", esc(d.titular.nif)) + fila("Representante", esc(d.titular.representante)) + fila("DNI del representante", esc(d.firmanteNif)) : ""}${fila("Nombre", esc(d.nombre))}${fila("DNI o NIE", esc(d.nif))}${d.suministro ? fila("CUPS", esc(d.suministro.cups)) + (d.suministro.potencia ? fila("Potencia contratada", d.suministro.potencia === "mas10" ? "Más de 10 kW" : "10 kW o menos") : "") + fila("Dirección del suministro", esc(`${[d.suministro.calle, d.suministro.numero, d.suministro.piso].filter(Boolean).join(", ")}, ${d.suministro.cp} ${d.suministro.municipio}`)) : ""}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
-${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>${panelEnvio(await envioDe(env, s.id))}${d.tarifa ? enHtml(d.tarifa) : ""}
+${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>${await cajaPase(env, y, "solicitud", s, d.suministro ? `${d.suministro.municipio} ${d.suministro.cp}` : "")}${panelEnvio(await envioDe(env, s.id), y.jefe)}${d.tarifa ? enHtml(d.tarifa) : ""}
 <h2>¿En qué acabó?</h2>${botones(r, "solicitud")}${d.avisos ? `<p class="s">Pidió avisos: si contrata, guarda también su tarifa en <a href="/panel/clientes">Clientes</a>.</p>` : ""}
-<form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form><form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>`);
+<form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form>${y.jefe ? `<form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>` : ""}`);
 }
 
 export async function limpia(env, ahora = Date.now()) {
@@ -288,8 +293,9 @@ export default {
       if (url.pathname.startsWith("/baja/")) return await baja(req, env, url);
       if (url.pathname.startsWith("/oferta/")) return await compartida(env, ctx, url);
       if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
-      if (!await quien(req, env)) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
-      return marcaNavegador(await panel(req, env, url));
+      const correo = await quien(req, env), y = correo && await identifica(req, env, correo);
+      if (!y) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
+      return marcaNavegador(await conMenu(await panel(req, env, url, y), y, url));
     } catch (e) {
       if (e instanceof Fallo) return json({ error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}) }, e.estado);
       console.error("error", url.pathname.split("/")[1], e.message);

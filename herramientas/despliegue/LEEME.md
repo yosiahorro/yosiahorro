@@ -60,3 +60,14 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - Las cuentas y el dibujo están en `web/panel/factura.js`, que usan la vista previa y el servidor. `factura-piezas.js` lleva los anchos de la letra y el logotipo en trazos.
 - Las facturas no se borran solas: hay que conservarlas.
 - Válido hasta el 5-10-2028. Desde el 6-10-2028 un programa de facturación tiene que cumplir el reglamento VERI*FACTU (RDL 43/2026) y las facturas entre empresas y autónomos tienen que ser electrónicas (RD 238/2026).
+
+## Equipo: canales y comerciales (/panel/equipo)
+
+`servidor/equipo.js`, tabla `miembros` (migración 0010). Cada uno depende de otro (`padre`) sin límite de niveles. Quien lleva la web es la variable `JEFE`: si falta al publicar, nadie entra en el panel. `canal` en `solicitudes`, `clientes`, `comparativas` y `resultados` dice de quién es cada cosa; vacío, de quien lleva la web.
+
+- Todo lo que se lee o se cambia en el panel pasa por `suyo(y, columna)`: cada uno ve lo suyo y lo de quien depende de él. Una consulta nueva en el panel tiene que llevarlo. `servidor/equipo.test.js` lo comprueba.
+- Facturas, Análisis, borrar, los logotipos y los botones del CRM son solo de quien lleva la web.
+- Un canal pide a alguien nuevo y queda en `pedido` hasta que se aprueba. En `pausa` no entra, ni su gente.
+- Para que una persona entre hacen falta las dos cosas: estar en el equipo y tener su correo en la política de Cloudflare Access.
+- El menú de todas las páginas del panel lo pone `conMenu()`.
+- En modo prueba, el aviso de que han pasado una solicitud llega a `AVISO_PARA`, no al comercial.
