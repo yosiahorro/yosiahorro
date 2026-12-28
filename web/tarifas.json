@@ -2,7 +2,44 @@
  "video": null,
  "actualizado": "2026-12-28",
  "ejemplo": false,
- "luz": [],
+ "luz": [
+  {
+   "compania": "Engie",
+   "tarifa": "Terra Solid Fácil ON",
+   "duracion": 12.0,
+   "permanencia": 12.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "maximo": 5000.0,
+   "descuento": 10.0,
+   "potencia": [
+    0.092,
+    0.092
+   ],
+   "consumo": [
+    0.161
+   ]
+  },
+  {
+   "compania": "Engie",
+   "tarifa": "Terra Solid Fácil",
+   "duracion": 12.0,
+   "permanencia": 0.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "maximo": 30000.0,
+   "descuento": 10.0,
+   "potencia": [
+    0.099,
+    0.099
+   ],
+   "consumo": [
+    0.191
+   ]
+  }
+ ],
  "gas": [
   {
    "compania": "Engie",
@@ -71,7 +108,113 @@
  },
  "destacadasNegocio": [],
  "negocio": {
-  "luz2": [],
-  "luz3": []
+  "luz2": [
+   {
+    "compania": "Engie",
+    "tarifa": "Terra Solid Fácil ON",
+    "duracion": 12.0,
+    "permanencia": 12.0,
+    "factura": "Electrónica o papel",
+    "hasta": null,
+    "comentario": "",
+    "maximo": 5000.0,
+    "descuento": 10.0,
+    "potencia": [
+     0.092,
+     0.092
+    ],
+    "consumo": [
+     0.161
+    ]
+   },
+   {
+    "compania": "Engie",
+    "tarifa": "Terra Solid Fácil",
+    "duracion": 12.0,
+    "permanencia": 0.0,
+    "factura": "Electrónica o papel",
+    "hasta": null,
+    "comentario": "",
+    "maximo": 30000.0,
+    "descuento": 10.0,
+    "potencia": [
+     0.099,
+     0.099
+    ],
+    "consumo": [
+     0.191
+    ]
+   },
+   {
+    "compania": "Engie",
+    "tarifa": "Terra Solid 24h Plus 8",
+    "duracion": 12.0,
+    "permanencia": 12.0,
+    "factura": "Electrónica o papel",
+    "hasta": null,
+    "comentario": "",
+    "potencia": [
+     0.0943955,
+     0.02048046
+    ],
+    "consumo": [
+     0.251424
+    ]
+   }
+  ],
+  "luz3": [
+   {
+    "compania": "Engie",
+    "tarifa": "Terra Solid Fácil",
+    "duracion": 12.0,
+    "permanencia": 0.0,
+    "factura": "Electrónica o papel",
+    "hasta": null,
+    "comentario": "",
+    "maximo": 50000.0,
+    "descuento": 10.0,
+    "potencia": [
+     0.0395,
+     0.0395,
+     0.0395,
+     0.0395,
+     0.0395,
+     0.0395
+    ],
+    "consumo": [
+     0.1819,
+     0.1819,
+     0.1819,
+     0.1819,
+     0.1819,
+     0.1819
+    ]
+   },
+   {
+    "compania": "Engie",
+    "tarifa": "Terra Solid 24h Plus 8",
+    "duracion": 12.0,
+    "permanencia": 12.0,
+    "factura": "Electrónica o papel",
+    "hasta": null,
+    "comentario": "",
+    "potencia": [
+     0.0695252,
+     0.04278737,
+     0.02597617,
+     0.02434549,
+     0.02058526,
+     0.01764947
+    ],
+    "consumo": [
+     0.228579,
+     0.228579,
+     0.228579,
+     0.228579,
+     0.228579,
+     0.228579
+    ]
+   }
+  ]
  }
 }
