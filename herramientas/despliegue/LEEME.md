@@ -40,6 +40,10 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 `servidor/informe.js` lo envía a `INFORME_PARA` a las 08:00 de Madrid, una vez al día, con dos tareas programadas: `0 6,7 * * *` y la de cada hora, que reintenta hasta mediodía. Las cifras salen de las mismas cuentas que `/panel/analisis`. Las tareas pendientes están en la tabla `ajustes`, clave `tareas`: `{ "actualizada": "AAAA-MM-DD", "pablo": [{ "t": "texto", "antes": "AAAA-MM-DD" }], "claude": [], "guardado": [] }`, con `antes` opcional. Para recibir uno de muestra, poner la clave `informe:ahora` en `ajustes`: sale en la siguiente tarea de cada hora.
 
+## Ofertas de ejemplo
+
+`web/ejemplos.json` rellena la oferta del mes y las destacadas cuando no hay ninguna de verdad. Salen con la etiqueta "Ejemplo", no se comparan ni se contratan, y no llegan al servidor. No están en el repositorio. Para quitarlas todas, borrar `ejemplos.json`, `oferta-ejemplo.mp4` y `oferta-ejemplo.jpg` de la carpeta web y publicar. Hay que hacerlo antes de abrir la web.
+
 ## Envío automático al CRM
 
 `servidor/crm.js`. Encendido en modo ensayo desde el 28-12-2026. Con `CRM` vacío se apaga; `simulado` ensaya sin salir de aquí y `api` envía. La clave es el secreto `CRM_CLAVE`. La dirección y las equivalencias entre las tarifas de la web y las del CRM están en D1, tabla `ajustes`, clave `crm`, con copia en `privado/crm/`. No van en el repositorio.
