@@ -70,3 +70,31 @@ test("cada año empieza en el 1", async t => {
   assert.equal((await e("2027-04-01", { rectifica: { id: a.id, motivo: "x" } })).numero, "R2027-001"); assert.equal((await e("2028-01-05")).numero, "2028-001");
   assert.match((await pide(env, "corregir", "POST", F({ id: (await e("2028-01-06")).id, motivo: "x", fecha: "2027-12-31" }))).j.error, /mismo año/);
 });
+
+test("enviar por correo", async t => {
+  const { env, db } = entorno(), manda = [], real = globalThis.fetch; let responde = () => Response.json({ messageId: "1" }, { status: 201 });
+  globalThis.fetch = async (u, o) => { manda.push({ u, ...JSON.parse(o.body) }); return responde(); }; t.after(() => globalThis.fetch = real);
+  await pide(env, "emisor", "PUT", YO); const o = (await pide(env, "emitir", "POST", F())).j;
+  const E = (mas = {}) => ({ envio: crypto.randomUUID(), id: o.id, para: "cliente@example.com", asunto: "Factura 010", texto: "Hola:\n\n<b>Aquí va</b>", ...mas }), manda1 = e => pide(env, "enviar", "POST", e), envios = async () => (await pide(env, "datos")).j.facturas.find(x => x.id === o.id).envios;
+  assert.equal((await manda1(E())).estado, 503); Object.assign(env, { BREVO_LISTO: "si", BREVO_CLAVE: "x" });
+  for (const m of [{ para: "" }, { para: "a@b" }, { para: "a@example.com, b@example.com" }, { asunto: " " }, { texto: "" }, { envio: "1" }]) assert.equal((await manda1(E(m))).estado, 400, JSON.stringify(m));
+  assert.equal((await manda1(E({ id: crypto.randomUUID() }))).estado, 404); assert.equal(manda.length, 0);
+  // Rechazado: no queda apuntado y se puede corregir la misma. Sin respuesta: queda la duda
+  responde = () => Response.json({}, { status: 400 }); assert.equal((await manda1(E())).estado, 502); assert.deepEqual(await envios(), []);
+  responde = () => { throw new Error("red"); }; assert.equal((await manda1(E())).estado, 502); assert.equal((await envios())[0].estado, "dudosa");
+  assert.equal((await pide(env, "corregir", "POST", F({ id: o.id, motivo: "x", lineas: [{ texto: "Uno", cups: "", importe: "50" }] }))).estado, 200);
+  // Se quedó a medias hace rato: también es una duda
+  db.prepare("INSERT INTO facturas_envios VALUES ('v', ?, 1, 'enviando', 'a@example.com', 'a', 'a')").run(o.id); assert.equal((await envios())[0].estado, "dudosa");
+  assert.equal((await pide(env, "corregir", "POST", F({ id: o.id, motivo: "x", lineas: [{ texto: "Uno", cups: "", importe: "60" }] }))).estado, 200);
+  responde = () => Response.json({}, { status: 201 }); manda.length = 0; const e = E();
+  assert.equal((await manda1(e)).estado, 200); assert.equal((await manda1(e)).estado, 200); assert.equal(manda.length, 1); // repetido: un solo correo
+  const c = manda[0]; assert.deepEqual([c.to, c.bcc, c.sender.name], [[{ email: "cliente@example.com" }], [{ email: c.sender.email }], YO.nombre]); assert.ok(c.htmlContent.includes("<br>&#60;b&#62;")); assert.equal(c.attachment[0].name, "Factura 010 Prueba S.L.pdf");
+  assert.equal(Buffer.from(c.attachment[0].content, "base64").toString("latin1"), (await pide(env, `pdf/${o.id}`)).b);
+  assert.equal((await envios()).at(-1).estado, "enviada");
+  // Ya enviada: no se cambia ni se borra el envío, sale rectificativa y se envía esa
+  assert.equal((await pide(env, "corregir", "POST", F({ id: o.id, motivo: "x" }))).estado, 409);
+  assert.throws(() => db.exec("DELETE FROM facturas_envios WHERE estado = 'enviada'"), /no se borra/); assert.throws(() => db.exec("UPDATE facturas SET fecha = '2026-01-16'"), /no se cambia/);
+  const r = (await pide(env, "emitir", "POST", F({ rectifica: { id: o.id, motivo: "x" } }))).j; assert.equal((await manda1(E())).estado, 409); assert.equal((await manda1(E({ id: r.id }))).estado, 200);
+  const ficha = crypto.randomUUID(); assert.equal((await pide(env, `clientes/${ficha}`, "PUT", { ...CLIENTE, correo: "mal" })).estado, 400); assert.equal((await pide(env, `clientes/${ficha}`, "PUT", { ...CLIENTE, correo: "a@example.com" })).estado, 200);
+  assert.equal((await pide(env, "datos")).j.clientes[0].correo, "a@example.com");
+});
