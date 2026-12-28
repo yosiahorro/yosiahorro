@@ -1,341 +1,77 @@
 {
- "video": "oferta-mes.mp4",
- "actualizado": "2026-12-27",
+ "video": null,
+ "actualizado": "2026-12-28",
  "ejemplo": false,
- "luz": [
-  {
-   "compania": "Plenitude",
-   "tarifa": "Tarifa 24 h",
-   "duracion": 12.0,
-   "permanencia": 0.0,
-   "factura": "Electrónica o papel",
-   "hasta": null,
-   "comentario": "",
-   "potencia": [
-    0.1198,
-    0.1198
-   ],
-   "consumo": [
-    0.1105
-   ]
-  },
-  {
-   "compania": "Axpo Iberia",
-   "tarifa": "Tarifa 24 h",
-   "duracion": 12.0,
-   "permanencia": 0.0,
-   "factura": "Electrónica o papel",
-   "hasta": null,
-   "comentario": "",
-   "potencia": [
-    0.09,
-    0.045
-   ],
-   "consumo": [
-    0.120109
-   ]
-  },
-  {
-   "compania": "Gana Energía",
-   "tarifa": "Fija 24 meses",
-   "duracion": 24.0,
-   "permanencia": 12.0,
-   "factura": "Electrónica o papel",
-   "hasta": null,
-   "comentario": "",
-   "potencia": [
-    0.098,
-    0.098
-   ],
-   "consumo": [
-    0.17554,
-    0.12887,
-    0.099854
-   ]
-  },
-  {
-   "compania": "Naturgy",
-   "tarifa": "Tranquila",
-   "duracion": 12.0,
-   "permanencia": 0.0,
-   "factura": "Electrónica o papel",
-   "hasta": "2027-01-15",
-   "comentario": "",
-   "mes": true,
-   "motivo": "Segura y barata",
-   "potencia": [
-    0.1055,
-    0.0665
-   ],
-   "consumo": [
-    0.122
-   ]
-  },
-  {
-   "compania": "Endesa",
-   "tarifa": "24 h Premium",
-   "duracion": 12.0,
-   "permanencia": 12.0,
-   "factura": "Electrónica o papel",
-   "hasta": "2027-01-05",
-   "comentario": "",
-   "potencia": [
-    0.10998,
-    0.06303
-   ],
-   "consumo": [
-    0.126706
-   ]
-  }
- ],
+ "luz": [],
  "gas": [
   {
-   "compania": "Endesa",
-   "tarifa": "Gas Hogar",
+   "compania": "Engie",
+   "tarifa": "XGAS Zen 8",
    "duracion": 12.0,
    "permanencia": 0.0,
    "factura": "Electrónica o papel",
    "hasta": null,
    "comentario": "",
    "peaje": "RL.1",
-   "fijo": 22.0,
-   "consumo": 0.0589
+   "fijo": 5.633653,
+   "consumo": 0.113427
   },
   {
-   "compania": "Endesa",
-   "tarifa": "Gas Hogar",
+   "compania": "Engie",
+   "tarifa": "XGAS Zen 8",
    "duracion": 12.0,
    "permanencia": 0.0,
    "factura": "Electrónica o papel",
    "hasta": null,
    "comentario": "",
    "peaje": "RL.2",
-   "fijo": 22.0,
-   "consumo": 0.06002
+   "fijo": 12.667386,
+   "consumo": 0.111359
   },
   {
-   "compania": "Naturgy",
-   "tarifa": "Zen Casa",
+   "compania": "Engie",
+   "tarifa": "XGAS Zen 8",
    "duracion": 12.0,
    "permanencia": 0.0,
    "factura": "Electrónica o papel",
    "hasta": null,
    "comentario": "",
-   "peaje": "RL.1",
-   "fijo": 19.0,
-   "consumo": 0.0511
+   "peaje": "RL.3",
+   "fijo": 29.336206,
+   "consumo": 0.107969
   },
   {
-   "compania": "Naturgy",
-   "tarifa": "Zen Casa",
+   "compania": "Engie",
+   "tarifa": "XGAS Zen 8",
    "duracion": 12.0,
    "permanencia": 0.0,
    "factura": "Electrónica o papel",
    "hasta": null,
    "comentario": "",
-   "peaje": "RL.2",
-   "fijo": 19.0,
-   "consumo": 0.057332
+   "peaje": "RL.4",
+   "fijo": 72.061889,
+   "consumo": 0.111074
+  },
+  {
+   "compania": "Engie",
+   "tarifa": "XGAS Zen 8",
+   "duracion": 12.0,
+   "permanencia": 0.0,
+   "factura": "Electrónica o papel",
+   "hasta": null,
+   "comentario": "",
+   "peaje": "RL.5",
+   "fijo": 338.224725,
+   "consumo": 0.111012
   }
  ],
  "destacadas": {
-  "luz": [
-   "plenitude-tarifa-24-h",
-   "axpo-iberia-tarifa-24-h",
-   "gana-energia-fija-24-meses",
-   "endesa-24-h-premium"
-  ],
+  "luz": [],
   "gas": []
  },
- "destacadasNegocio": [
-  {
-   "compania": "Endesa",
-   "tarifa": "24 h Premium",
-   "duracion": 12.0,
-   "permanencia": 12.0,
-   "factura": "Electrónica o papel",
-   "hasta": "2027-01-05",
-   "comentario": "",
-   "potencia": [
-    0.10998,
-    0.06303
-   ],
-   "consumo": [
-    0.126706
-   ],
-   "energia": "luz",
-   "peaje": "2.0TD"
-  },
-  {
-   "compania": "Nexus",
-   "tarifa": "Terra Nova",
-   "duracion": 0,
-   "permanencia": 12.0,
-   "factura": "Electrónica o papel",
-   "hasta": null,
-   "comentario": "",
-   "variable": true,
-   "cambia": "mensual",
-   "mesPrecio": "2026-12",
-   "potencia": [
-    0.043,
-    0.038,
-    0.022,
-    0.019,
-    0.0103,
-    0.001556
-   ],
-   "consumo": [
-    0.17,
-    0.15,
-    0.147,
-    0.131,
-    0.119,
-    0.101
-   ],
-   "energia": "luz",
-   "peaje": "3.0TD"
-  }
- ],
+ "destacadasNegocio": [],
  "negocio": {
-  "luz2": [
-   {
-    "compania": "Plenitude",
-    "tarifa": "Tarifa 24 h",
-    "duracion": 12.0,
-    "permanencia": 0.0,
-    "factura": "Electrónica o papel",
-    "hasta": null,
-    "comentario": "",
-    "potencia": [
-     0.1198,
-     0.1198
-    ],
-    "consumo": [
-     0.1105
-    ]
-   },
-   {
-    "compania": "Axpo Iberia",
-    "tarifa": "Tarifa 24 h",
-    "duracion": 12.0,
-    "permanencia": 0.0,
-    "factura": "Electrónica o papel",
-    "hasta": null,
-    "comentario": "",
-    "potencia": [
-     0.09,
-     0.045
-    ],
-    "consumo": [
-     0.120109
-    ]
-   },
-   {
-    "compania": "Gana Energía",
-    "tarifa": "Fija 24 meses",
-    "duracion": 24.0,
-    "permanencia": 12.0,
-    "factura": "Electrónica o papel",
-    "hasta": null,
-    "comentario": "",
-    "potencia": [
-     0.098,
-     0.098
-    ],
-    "consumo": [
-     0.17554,
-     0.12887,
-     0.099854
-    ]
-   },
-   {
-    "compania": "Naturgy",
-    "tarifa": "Tranquila",
-    "duracion": 12.0,
-    "permanencia": 0.0,
-    "factura": "Electrónica o papel",
-    "hasta": "2027-01-15",
-    "comentario": "",
-    "potencia": [
-     0.1055,
-     0.0665
-    ],
-    "consumo": [
-     0.122
-    ]
-   },
-   {
-    "compania": "Endesa",
-    "tarifa": "24 h Premium",
-    "duracion": 12.0,
-    "permanencia": 12.0,
-    "factura": "Electrónica o papel",
-    "hasta": "2027-01-05",
-    "comentario": "",
-    "potencia": [
-     0.10998,
-     0.06303
-    ],
-    "consumo": [
-     0.126706
-    ]
-   }
-  ],
-  "luz3": [
-   {
-    "compania": "Engie",
-    "tarifa": "Yegua Zen",
-    "duracion": 12.0,
-    "permanencia": 12.0,
-    "factura": "Electrónica o papel",
-    "hasta": null,
-    "comentario": "",
-    "potencia": [
-     0.065,
-     0.059,
-     0.051,
-     0.037,
-     0.023,
-     0.001
-    ],
-    "consumo": [
-     0.16,
-     0.15,
-     0.15,
-     0.13,
-     0.12,
-     0.1
-    ]
-   },
-   {
-    "compania": "Nexus",
-    "tarifa": "Terra Nova",
-    "duracion": 0,
-    "permanencia": 12.0,
-    "factura": "Electrónica o papel",
-    "hasta": null,
-    "comentario": "",
-    "variable": true,
-    "cambia": "mensual",
-    "mesPrecio": "2026-12",
-    "potencia": [
-     0.043,
-     0.038,
-     0.022,
-     0.019,
-     0.0103,
-     0.001556
-    ],
-    "consumo": [
-     0.17,
-     0.15,
-     0.147,
-     0.131,
-     0.119,
-     0.101
-    ]
-   }
-  ]
+  "luz2": [],
+  "luz3": []
  }
 }
