@@ -39,3 +39,14 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 ## Informe diario
 
 `servidor/informe.js` lo envía a `INFORME_PARA` a las 08:00 de Madrid, una vez al día, con dos tareas programadas: `0 6,7 * * *` y la de cada hora, que reintenta hasta mediodía. Las cifras salen de las mismas cuentas que `/panel/analisis`. Las tareas pendientes están en la tabla `ajustes`, clave `tareas`: `{ "actualizada": "AAAA-MM-DD", "pablo": [{ "t": "texto", "antes": "AAAA-MM-DD" }], "claude": [], "guardado": [] }`, con `antes` opcional. Para recibir uno de muestra, poner la clave `informe:ahora` en `ajustes`: sale en la siguiente tarea de cada hora.
+
+## Envío automático al CRM
+
+`servidor/crm.js`. Encendido en modo ensayo desde el 28-12-2026. Con `CRM` vacío se apaga; `simulado` ensaya sin salir de aquí y `api` envía. La clave es el secreto `CRM_CLAVE`. La dirección y las equivalencias entre las tarifas de la web y las del CRM están en D1, tabla `ajustes`, clave `crm`, con copia en `privado/crm/`. No van en el repositorio.
+
+- Antes de publicar esta versión, aplicar en D1 la migración 0006, aunque el CRM siga apagado: borrar solicitudes usa la tabla `envios`.
+- Solo van al CRM las tarifas con equivalente. En esas, el formulario pide además titular, DNI, CUPS y dirección, y en luz 2.0TD si la potencia pasa de 10 kW: con `mas10`, la equivalencia lleva la tarifa que toca por encima de esa potencia. Si el Excel del mes cambia el nombre de una tarifa, hay que actualizar su equivalencia.
+- Una solicitud de prueba siempre va en modo ensayo (`dry_run`): el CRM valida y no guarda. Las de verdad exigen además `"real": true` en la configuración.
+- Repetir un envío es seguro: el CRM lo reconoce por su identificador. Si no contesta, se repite cada hora hasta 6 veces.
+- Una vez al día, desde las 06:00, se consulta cómo va cada contrato y se enseña en el panel.
+- Probar: `npm run probar`.

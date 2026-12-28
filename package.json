@@ -1,3 +1,3 @@
 { "name": "yosiahorro", "private": true, "type": "module",
-  "scripts": { "local": "wrangler d1 migrations apply yosiahorro --local && wrangler dev", "publicar": "wrangler d1 migrations apply yosiahorro --remote && wrangler deploy" },
+  "scripts": { "local": "wrangler d1 migrations apply yosiahorro --local && wrangler dev", "probar": "node --test servidor/*.test.js", "publicar": "wrangler d1 migrations apply yosiahorro --remote && wrangler deploy" },
   "dependencies": { "jose": "6.3.1" }, "devDependencies": { "wrangler": "4.177.0" } }
