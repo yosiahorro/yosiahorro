@@ -72,7 +72,7 @@ export function contratoDe(s, cfg) {
 async function llama(env, cfg, ruta, cuerpo) {
   if (!env.CRM_CLAVE) throw new FalloCrm("revisar", "Falta guardar la clave del CRM en Cloudflare.");
   if (!/^https:\/\//.test(cfg.url || "")) throw new FalloCrm("revisar", "Falta la dirección del CRM.");
-  const r = await fetch(cfg.url + ruta, { method: cuerpo ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(ESPERA), headers: { authorization: `Bearer ${env.CRM_CLAVE}`, accept: "application/json", ...(cuerpo ? { "content-type": "application/json" } : {}) }, body: cuerpo && JSON.stringify(cuerpo) });
+  const r = await fetch(cfg.url + ruta, { method: cuerpo ? "POST" : "GET", redirect: "manual", signal: AbortSignal.timeout(ESPERA), headers: { authorization: `Bearer ${env.CRM_CLAVE}`, accept: "application/json", ...(cuerpo ? { "content-type": "application/json" } : {}) }, body: cuerpo && JSON.stringify(cuerpo) });
   if (r.status === 401) throw new FalloCrm("revisar", "El CRM no acepta la clave.");
   if (r.status === 429 || r.status >= 500) throw new Error("El CRM no está disponible ahora mismo.");
   return { estado: r.status, json: await r.json().catch(() => null) };

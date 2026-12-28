@@ -17,7 +17,7 @@ function base() {
   return { prepare: q => orden(q) };
 }
 let pedidos, responde;
-globalThis.fetch = async (url, o) => { pedidos.push({ url, clave: o.headers.authorization, cuerpo: o.body && JSON.parse(o.body) }); return responde(url); };
+globalThis.fetch = async (url, o) => { assert.ok(["follow", "manual"].includes(o.redirect ?? "follow"), "Cloudflare no admite otro valor"); pedidos.push({ url, clave: o.headers.authorization, cuerpo: o.body && JSON.parse(o.body) }); return responde(url); };
 const da = (estado, o) => () => Response.json(o, { status: estado }), BIEN = da(200, { external_id: "s1", status: "ok" });
 
 async function monta({ modo = "prueba", real = false, datos = DATOS, archivos = [["dni-delante", 4], ["dni-detras", 4], ["factura", 4]], ...mas } = {}) {
