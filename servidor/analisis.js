@@ -59,8 +59,8 @@ export async function anotaEstudio(env, ref, c, canal = null) {
   if (DE_EJEMPLO.test(c.nombre)) return;
   const f = c.campos, ambito = f.s === "negocio" ? "negocio" : "hogar", energia = f.k === "gas" ? "gas" : ambito === "negocio" && f.peaje !== "2" ? `luz${f.peaje === "6" ? 6 : 3}` : "luz";
   const compania = (f.compania || "").trim().slice(0, 40), oferta = [compania, (f.tarifa || "").trim().slice(0, 50)].filter(Boolean).join(", "), ahorro = Math.round(c.anual / 10) * 10;
-  // Varios estudios al mismo cliente cuentan como un cliente. El nombre se mira en la copia de 7 días y no pasa a la estadística
-  const ya = await env.DB.prepare("SELECT r.grupo FROM comparativas c JOIN resultados r ON r.ref = c.id WHERE c.id <> ?1 AND r.resultado = 'pendiente' AND r.ambito = ?2 AND r.energia = ?3 AND json_extract(c.datos, '$.nombre') = ?4 COLLATE NOCASE AND c.canal IS ?5 LIMIT 1").bind(ref, ambito, energia, c.nombre, canal).first();
+  // Varios estudios al mismo cliente cuentan como un cliente, salvo que sean de otro suministro. El nombre se mira en la copia de 7 días y no pasa a la estadística
+  const ya = await env.DB.prepare("SELECT r.grupo FROM comparativas c JOIN resultados r ON r.ref = c.id WHERE c.id <> ?1 AND r.resultado = 'pendiente' AND r.ambito = ?2 AND r.energia = ?3 AND json_extract(c.datos, '$.nombre') = ?4 COLLATE NOCASE AND c.canal IS ?5 AND coalesce(json_extract(c.datos, '$.campos.suministro'), '') = ?6 LIMIT 1").bind(ref, ambito, energia, c.nombre, canal, f.suministro || "").first();
   const id = crypto.randomUUID(), grupo = ya?.grupo || id;
   await env.DB.batch([
     // La misma oferta repetida para el mismo cliente es una corrección: vale la última

@@ -37,7 +37,7 @@ const GRUPOS = [["Para ti", "pablo"], ["Las hace Claude", "claude"], ["Guardado 
 
 export function correoInforme(env, d) {
   const { dia, semana, antes, tareas: T, hoy } = d, hayAntes = antes.visitas > 0, filas = FILAS.map(([t, k]) => [t, dia[k], semana[k], antes[k]]), pocos = T?.actualizada;
-  const avisos = [d.nuevas && [`${nf(d.nuevas)} ${d.nuevas === 1 ? "solicitud sin atender" : "solicitudes sin atender"}`, "/panel"], d.sinMarcar && [`${nf(d.sinMarcar)} ${d.sinMarcar === 1 ? "cliente sin marcar" : "clientes sin marcar"} como contratado o perdido`, "/panel/analisis/marcar"]].filter(Boolean);
+  const avisos = [d.nuevas && [`${nf(d.nuevas)} ${d.nuevas === 1 ? "solicitud sin atender" : "solicitudes sin atender"}`, "/panel/solicitudes?ver=nueva"], d.sinMarcar && [`${nf(d.sinMarcar)} ${d.sinMarcar === 1 ? "cliente sin marcar" : "clientes sin marcar"} como contratado o perdido`, "/panel/analisis/marcar"]].filter(Boolean);
   const prueba = d.modo === "prueba" ? "La web sigue en fase de prueba: las visitas y solicitudes son de prueba. Tus estudios sí son reales." : "", or = semana.origenes.slice(0, 5).map(([o, n]) => `${o} (${nf(n)})`).join(", ");
   const grupos = GRUPOS.map(([t, k]) => [t, lista(T?.[k], hoy)]).filter(g => g[1].length), sin = "La lista de tareas no está cargada.";
   const asunto = `Informe del ${largo(hoy)}: ${nf(dia.visitas)} ${dia.visitas === 1 ? "visita" : "visitas"} ayer`;

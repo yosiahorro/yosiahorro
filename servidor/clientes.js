@@ -3,7 +3,8 @@
 import { cabe, anual, anualFactura, consumoValido, slug } from "./calculo.js";
 import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, recogeBajas, sumaMeses } from "./correo.js";
 import { marcaSolicitud } from "./analisis.js";
-import { cajaPase, deQuien, suyo } from "./equipo.js";
+import { cajaPase, deQuien, filtroDe, opcionesDe, suyo } from "./equipo.js";
+import { cabecera, contiene, hoja, palabras, pie, uno } from "./lista.js";
 import { esc, fecha, pagina } from "./pagina.js";
 
 const DIA = 864e5;
@@ -144,13 +145,18 @@ export async function baja(req, env, url) {
 const vuelve = u => new Response(null, { status: 303, headers: { location: u } });
 const n2 = v => v === "" || v == null ? NaN : Number(String(v).trim().replace(",", "."));
 const CAMPOS = { luz: [["p1", "Potencia P1 (kW)"], ["p2", "Potencia P2 (kW)"], ["c1", "Consumo P1 (kWh)"], ["c2", "Consumo P2 (kWh)"], ["c3", "Consumo P3 (kWh)"], ["dias", "Días de factura"], ["total", "Total factura (€)"]], gas: [["fijo", "P1 coste fijo (€)"], ["kwh", "Consumo P1 (kWh)"], ["dias", "Días de factura"], ["total", "Total factura (€)"]] };
+// Cómo estaba la ficha al abrirla. Si al guardar ya no está igual, la ha cambiado otra persona
+const version = c => { let h = 5381; for (const x of JSON.stringify([c.estado, c.consumo, c.tarifa, c.contratada, c.permanencia])) h = (h * 33 ^ x.codePointAt(0)) >>> 0; return h.toString(36); };
 const quienEs = c => c.nombre || c.correo || c.telefono;
 
 export async function panelClientes(req, env, url, p, y) {
   if (!p.length) {
-    const t = await tarifas(env, url.origin), cs = (await env.DB.prepare(`SELECT * FROM clientes WHERE ${suyo(y, "canal")} ORDER BY estado = 'descartado', creado DESC LIMIT 500`).bind(y.v).all()).results.map(lee);
+    const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "canal"), f = { ver: uno(v("ver"), Object.keys(ESTADO)), q: v("q").trim().slice(0, 100), energia: uno(v("energia"), ["luz", "gas"]), de: de.de };
+    const donde = `FROM clientes WHERE ${suyo(y, "canal")} AND ${de.sql} AND ? IN ('', energia) AND ${contiene("busca")}`, datos = [y.v, de.v, f.energia, palabras(f.q)];
+    const n = Object.fromEntries((await env.DB.prepare(`SELECT estado, count(*) n ${donde} GROUP BY 1`).bind(...datos).all()).results.map(r => [r.estado, r.n])); n[""] = Object.values(n).reduce((a, b) => a + b, 0);
+    const h = hoja(n[f.ver] || 0, v("p")), t = await tarifas(env, url.origin), cs = (await env.DB.prepare(`SELECT * ${donde} AND ? IN ('', estado) ORDER BY estado = 'descartado', creado DESC, id LIMIT ? OFFSET ?`).bind(...datos, f.ver, h.por, h.salta).all()).results.map(lee), filtra = Object.values(f).some(Boolean), gente = opcionesDe(y);
     const filas = cs.map(c => { const m = mejora(c, t); return `<li class="${c.estado === "descartado" ? "hecha" : ""}"><a class="f" href="/panel/clientes/${c.id}"><b>${ESTADO[c.estado]}</b><span>${esc(quienEs(c))}${deQuien(y, c.canal) ? `, de ${esc(deQuien(y, c.canal))}` : ""}<br>${c.tarifa ? esc(nombreDe(c.tarifa)) : "Sin tarifa apuntada"}</span><span>${m.oferta ? `<b>${euros(m.antes - m.despues)} menos al año</b>` : esc(m.motivo)}${c.modo === "prueba" ? "<br>Prueba" : ""}</span></a></li>`; }).join("");
-    return pagina("Clientes", `<h1>Clientes</h1>${seguimiento(env) ? "" : `<p class="av">El seguimiento está en pruebas. La web todavía no enseña la casilla de avisos, así que aquí no entra nadie.</p>`}${filas ? `<ul>${filas}</ul>` : `<p>Todavía no hay ninguno. ${y.jefe ? "Entrarán los hogares que marquen la casilla de avisos." : "Aquí salen los hogares que te pasen y que hayan pedido avisos de tarifas."}</p>`}${y.jefe && env.MODO === "prueba" ? `<form method="post" action="/panel/clientes/ejemplos"><button>Crear 4 clientes inventados</button></form>` : ""}`);
+    return pagina("Clientes", `<h1>Clientes</h1>${seguimiento(env) ? "" : `<p class="av">El seguimiento está en pruebas. La web todavía no enseña la casilla de avisos, así que aquí no entra nadie.</p>`}${n[""] || filtra ? cabecera("/panel/clientes", f, "Nombre, teléfono, correo, compañía…", ["ver", [["", "Todos", n[""]], ["interesado", "Interesados", n.interesado || 0], ["contratado", "Contratados", n.contratado || 0], ["descartado", "Sin avisos", n.descartado || 0]]], [["energia", "Energía", [["", "Luz y gas"], ["luz", "Luz"], ["gas", "Gas"]]], ...gente.length ? [["de", "De quién", gente]] : []]) : ""}${filas ? `<ul>${filas}</ul>${pie("/panel/clientes", f, h, n[f.ver])}` : filtra ? "<p><b>Ningún cliente coincide.</b></p>" : `<p>Todavía no hay ninguno. ${y.jefe ? "Entrarán los hogares que marquen la casilla de avisos." : "Aquí salen los hogares que te pasen y que hayan pedido avisos de tarifas."}</p>`}${y.jefe && env.MODO === "prueba" ? `<form method="post" action="/panel/clientes/ejemplos"><button>Crear 4 clientes inventados</button></form>` : ""}`);
   }
   if (p[0] === "ejemplos" && y.jefe && req.method === "POST" && env.MODO === "prueba") { await ejemplos(env, url.origin); return vuelve("/panel/clientes"); }
   const c = lee(await env.DB.prepare(`SELECT * FROM clientes WHERE id = ? AND ${suyo(y, "canal")}`).bind(p[0], y.v).first());
@@ -160,13 +166,14 @@ export async function panelClientes(req, env, url, p, y) {
   if (req.method === "POST") {
     const f = await req.formData();
     if (p[1] === "borrar") { await borraCliente(env, c.id); return vuelve("/panel/clientes"); }
+    if (f.has("version") && f.get("version") !== version(c)) return pagina("Ha cambiado", `<h1>Otra persona acaba de cambiar esta ficha</h1><p>No hemos guardado lo tuyo para no borrar lo suyo. Mira cómo está ahora y, si hace falta, repítelo.</p><p><a href="/panel/clientes/${c.id}">Ver la ficha</a></p>`, 409);
     if (p[1] === "contratado") {
       const o = f.get("tarifa") === "igual" ? c.tarifa : (t[c.energia] || []).find(x => slug(x) === f.get("tarifa")), dia = String(f.get("dia"));
       if (!o || !/^\d{4}-\d\d-\d\d$/.test(dia) || Number.isNaN(Date.parse(dia)) || dia > sumaMeses(hoyES(), 3)) return pagina("Faltan datos", `<h1>Revisa la tarifa y el día del contrato</h1><p><a href="/panel/clientes/${c.id}">Volver</a></p>`, 400);
       await env.DB.prepare("UPDATE clientes SET estado = 'contratado', tarifa = ?, contratada = ?, permanencia = ?, consentimiento = ? WHERE id = ?").bind(JSON.stringify(o), dia, o.permanencia ? sumaMeses(dia, Number(o.permanencia)) : null, JSON.stringify({ ...c.consentimiento, vistas: vistas(t, c.energia) }), c.id).run();
       await marcaSolicitud(env, c.consentimiento.solicitud, "contratado");
     }
-    if (p[1] === "estado") await env.DB.prepare("UPDATE clientes SET estado = ? WHERE id = ?").bind(c.estado === "descartado" ? (c.contratada ? "contratado" : "interesado") : "descartado", c.id).run();
+    if (p[1] === "estado") await env.DB.prepare("UPDATE clientes SET estado = ? WHERE id = ?").bind(f.get("a") === "avisar" ? (c.contratada ? "contratado" : "interesado") : "descartado", c.id).run();
     if (p[1] === "consumo") {
       const x = consumoValido(c.energia, { ...Object.fromEntries(CAMPOS[c.energia].map(([k]) => [k, f.get(k) === "" ? 0 : n2(f.get(k))])), uno: f.get("uno") === "si", peaje: f.get("peaje") });
       if (!x) return pagina("Revisa los datos", `<h1>Revisa el consumo</h1><p>Falta algún dato o está fuera de lo normal.</p><p><a href="/panel/clientes/${c.id}">Volver</a></p>`, 400);
@@ -180,9 +187,9 @@ export async function panelClientes(req, env, url, p, y) {
   return pagina(quienEs(c), `<h1>${esc(quienEs(c))}</h1>${c.modo === "prueba" ? '<p class="av">Cliente de prueba.</p>' : ""}
 <p class="${m.oferta ? "ah" : ""}">${m.oferta ? `${euros(m.antes - m.despues)} menos al año` : esc(m.motivo)}</p>${m.oferta ? `<p>Con ${esc(nombreDe(m.oferta))}: ${euros(m.despues)} al año en vez de ${euros(m.antes)}.</p>` : ""}
 <dl>${fila("Estado", ESTADO[c.estado])}${fila(c.estado === "contratado" ? "Contrató" : "Le interesó", c.tarifa && esc(nombreDe(c.tarifa)))}${fila("Desde", diaES(c.contratada))}${fila("Permanencia hasta", diaES(c.permanencia))}${fila("Correo", esc(c.correo))}${fila("Teléfono", esc(c.telefono))}${fila("Pidió avisos", `${fecha(c.consentimiento.cuando)}<br><span class="s">«${esc(c.consentimiento.texto)}»</span>`)}${fila("Avisos enviados", av.map(a => `${fecha(a.creado)}: ${esc(nombreDe(JSON.parse(a.oferta)))}`).join("<br>"))}</dl>${await cajaPase(env, y, "cliente", c)}
-<h2>¿Ha contratado?</h2><form class="campos" method="post" action="/panel/clientes/${c.id}/contratado"><label>Tarifa<select name="tarifa" required><option value="">Elige</option>${c.tarifa ? `<option value="igual">${esc(nombreDe(c.tarifa))}, con los precios que vio</option>` : ""}${vigentes(t, c.energia, hoyES()).map(o => `<option value="${slug(o)}">${esc(nombreDe(o))}, con los precios de hoy</option>`).join("")}</select></label><label>Día del contrato<input type="date" name="dia" value="${c.contratada || hoyES()}" required></label><button>Guardar contrato</button></form>
-<h2>Su consumo</h2><form class="campos" method="post" action="/panel/clientes/${c.id}/consumo">${CAMPOS[c.energia].map(([k, tx]) => `<label>${tx}<input name="${k}" inputmode="decimal" value="${c.consumo ? String(c.consumo[k]).replace(".", ",") : ""}"></label>`).join("")}${c.energia === "luz" ? `<label>Reparto<select name="uno"><option value="no">Por periodos</option><option value="si"${c.consumo?.uno ? " selected" : ""}>Todo en P1</option></select></label>` : `<label>Peaje<select name="peaje">${[1, 2, 3].map(i => `<option${c.consumo?.peaje === "RL." + i ? " selected" : ""}>RL.${i}</option>`).join("")}</select></label>`}<button>Guardar consumo</button></form>
-<form method="post" action="/panel/clientes/${c.id}/estado"><button>${c.estado === "descartado" ? "Volver a avisarle" : "No avisarle más"}</button></form>${y.jefe ? `<form action="/panel/clientes/${c.id}/borrar"><button class="b">Borrar</button></form>` : ""}`);
+<h2>¿Ha contratado?</h2><form class="campos" method="post" action="/panel/clientes/${c.id}/contratado"><input type="hidden" name="version" value="${version(c)}"><label>Tarifa<select name="tarifa" required><option value="">Elige</option>${c.tarifa ? `<option value="igual">${esc(nombreDe(c.tarifa))}, con los precios que vio</option>` : ""}${vigentes(t, c.energia, hoyES()).map(o => `<option value="${slug(o)}">${esc(nombreDe(o))}, con los precios de hoy</option>`).join("")}</select></label><label>Día del contrato<input type="date" name="dia" value="${c.contratada || hoyES()}" required></label><button>Guardar contrato</button></form>
+<h2>Su consumo</h2><form class="campos" method="post" action="/panel/clientes/${c.id}/consumo"><input type="hidden" name="version" value="${version(c)}">${CAMPOS[c.energia].map(([k, tx]) => `<label>${tx}<input name="${k}" inputmode="decimal" value="${c.consumo ? String(c.consumo[k]).replace(".", ",") : ""}"></label>`).join("")}${c.energia === "luz" ? `<label>Reparto<select name="uno"><option value="no">Por periodos</option><option value="si"${c.consumo?.uno ? " selected" : ""}>Todo en P1</option></select></label>` : `<label>Peaje<select name="peaje">${[1, 2, 3].map(i => `<option${c.consumo?.peaje === "RL." + i ? " selected" : ""}>RL.${i}</option>`).join("")}</select></label>`}<button>Guardar consumo</button></form>
+<form method="post" action="/panel/clientes/${c.id}/estado"><button name="a" value="${c.estado === "descartado" ? "avisar" : "parar"}">${c.estado === "descartado" ? "Volver a avisarle" : "No avisarle más"}</button></form>${y.jefe ? `<form action="/panel/clientes/${c.id}/borrar"><button class="b">Borrar</button></form>` : ""}`);
 }
 
 // ---------- Panel: avisos ----------

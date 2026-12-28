@@ -5,9 +5,11 @@ import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { anotaSolicitud, botones, caducaAnalisis, marcaNavegador, mide, panelAnalisis, resultadoDe, suelta, textoResultado, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
-import { cajaPase, conMenu, deQuien, identifica, panelEquipo, suyo } from "./equipo.js";
+import { cajaPase, conMenu, deQuien, filtroDe, identifica, opcionesDe, panelEquipo, suyo } from "./equipo.js";
+import { cabecera, contiene, hoja, palabras, pie, uno } from "./lista.js";
 import { facturas } from "./facturas.js";
 import { informe } from "./informe.js";
+import { inicio } from "./inicio.js";
 import { cpValido, lugarDe } from "./lugar.js";
 import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
 import { esc, fecha, pagina } from "./pagina.js";
@@ -250,20 +252,25 @@ export async function panel(req, env, url, y) {
   if (p[0] === "analisis") return panelAnalisis(req, env, url, p.slice(1), y);
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1), y);
   if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return !y.jefe ? pagina("No existe", "<h1>No existe</h1>", 404) : facturas(req, env, url, p);
-  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas"].includes(p[0])) return estudio(req, env, url, p, y);
-  if (!p.length) {
-    const { results } = await env.DB.prepare(`SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.canal, s.datos, r.resultado, c.estado crm, c.situacion FROM solicitudes s LEFT JOIN resultados r ON r.ref = s.id LEFT JOIN envios c ON c.solicitud = s.id WHERE s.estado <> 'incompleta' AND ${suyo(y, "s.canal")} ORDER BY s.estado = 'hecha', s.creada DESC LIMIT 300`).bind(y.v).all();
-    return pagina("Solicitudes", `<h1>Solicitudes</h1>${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.titular?.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}${lugarDe(d) ? `<br>${esc(lugarDe(d).texto)}` : ""}</span><span>${deQuien(y, s.canal) ? `<b>${esc(deQuien(y, s.canal))}</b><br>` : ""}${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.resultado && s.resultado !== "pendiente" ? `<br>${textoResultado(s.resultado)}` : s.estado === "hecha" ? "<br>Hecha" : ""}${s.crm ? `<br>${textoEnvio({ estado: s.crm, situacion: s.situacion })}` : ""}</span></a></li>`; }).join("")}</ul>` : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
+  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
+  if (!p.length) return inicio(env, y, TIPO);
+  if (p[0] === "solicitudes" && p.length === 1) {
+    const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "s.canal"), f = { ver: uno(v("ver"), ["nueva", "hecha"]), q: v("q").trim().slice(0, 100), tipo: uno(v("tipo"), Object.keys(TIPO)), r: uno(v("r"), ["pendiente", "contratado", "perdido", "excluido"]), de: de.de, crm: y.jefe ? uno(v("crm"), ["mal"]) : "" };
+    const donde = `FROM solicitudes s LEFT JOIN resultados r ON r.ref = s.id LEFT JOIN envios c ON c.solicitud = s.id WHERE s.estado <> 'incompleta' AND ${suyo(y, "s.canal")} AND ${de.sql} AND (? = '' OR c.estado IN ('rechazado', 'revisar') OR c.accion = 1) AND ? IN ('', s.tipo) AND ? IN ('', coalesce(r.resultado, 'pendiente')) AND ${contiene("s.busca")}`, datos = [y.v, de.v, f.crm, f.tipo, f.r, palabras(f.q)];
+    const t = await env.DB.prepare(`SELECT count(*) n, coalesce(sum(s.estado = 'hecha'), 0) hechas ${donde}`).bind(...datos).first(), n = { "": t.n, hecha: t.hechas, nueva: t.n - t.hechas }, h = hoja(n[f.ver], v("p"));
+    const { results } = await env.DB.prepare(`SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.canal, s.datos, r.resultado, c.estado crm, c.situacion ${donde} AND ? IN ('', s.estado) ORDER BY s.estado = 'hecha', s.creada DESC, s.id LIMIT ? OFFSET ?`).bind(...datos, f.ver, h.por, h.salta).all();
+    const gente = opcionesDe(y), filtra = Object.values(f).some(Boolean), arriba = cabecera("/panel/solicitudes", f, "Nombre, teléfono, DNI, municipio…", ["ver", [["", "Todas", n[""]], ["nueva", "Pendientes", n.nueva], ["hecha", "Hechas", n.hecha]]], [["tipo", "Tipo", [["", "Todos"], ...Object.entries(TIPO)]], ["r", "En qué acabó", [["", "Todas"], ["pendiente", "Sin marcar"], ["contratado", "Contratado"], ["perdido", "Perdido"], ["excluido", "No cuenta"]]], ...gente.length ? [["de", "De quién", gente]] : [], ...f.crm ? [["crm", "CRM", [["", "Todas"], ["mal", "Hay que mirarlas"]]]] : []]);
+    return pagina("Solicitudes", `<h1>Solicitudes</h1>${n[""] || filtra ? arriba : ""}${results.length ? `<ul>${results.map(s => { const d = JSON.parse(s.datos); return `<li class="${s.estado}"><a class="f" href="/panel/${s.id}"><b>${TIPO[s.tipo]}</b><span>${esc(d.nombre || d.titular?.nombre || d.correo)}<br>${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}${lugarDe(d) ? `<br>${esc(lugarDe(d).texto)}` : ""}</span><span>${deQuien(y, s.canal) ? `<b>${esc(deQuien(y, s.canal))}</b><br>` : ""}${fecha(s.creada)}${s.modo === "prueba" ? "<br>Prueba" : ""}${s.resultado && s.resultado !== "pendiente" ? `<br>${textoResultado(s.resultado)}` : s.estado === "hecha" ? "<br>Hecha" : ""}${s.crm ? `<br>${textoEnvio({ estado: s.crm, situacion: s.situacion })}` : ""}</span></a></li>`; }).join("")}</ul>${pie("/panel/solicitudes", f, h, n[f.ver])}` : filtra ? "<p><b>Ninguna solicitud coincide.</b></p>" : "<p>Todavía no hay ninguna.</p>"}<p>Se borran solas a los ${Number(env.DIAS)} días.</p>`);
   }
   const s = await env.DB.prepare(`SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta' AND ${suyo(y, "canal")}`).bind(p[0], y.v).first();
-  if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel'>Volver</a></p>", 404);
+  if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel/solicitudes'>Volver</a></p>", 404);
   // Borrar y tocar el envío al CRM, solo quien lleva la web
   if (!y.jefe && ["borrar", "crm-repetir", "crm-dentro"].includes(p[1])) return pagina("No permitido", "<h1>No permitido</h1>", 403);
   if (req.method === "POST") {
     if (p[1] === "borrar") await borra(env, s.id);
-    else if (p[1] === "hecha") await env.DB.prepare("UPDATE solicitudes SET estado = CASE estado WHEN 'hecha' THEN 'nueva' ELSE 'hecha' END WHERE id = ?").bind(s.id).run();
+    else if (p[1] === "hecha") await env.DB.prepare("UPDATE solicitudes SET estado = ? WHERE id = ?").bind((await req.formData()).get("a") === "nueva" ? "nueva" : "hecha", s.id).run(); // se dice a qué estado: si dos la marcan a la vez, no se deshace
     else if (["crm-repetir", "crm-dentro"].includes(p[1])) { await accionEnvio(env, s.id, p[1]); return new Response(null, { status: 303, headers: { location: `/panel/${s.id}` } }); }
-    return new Response(null, { status: 303, headers: { location: "/panel" } });
+    return new Response(null, { status: 303, headers: { location: "/panel/solicitudes" } });
   }
   const { results: fs } = await env.DB.prepare("SELECT * FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(s.id).all();
   if (p[1] === "archivo") {
@@ -272,12 +279,17 @@ export async function panel(req, env, url, y) {
     return new Response(o.body, { headers: { "content-type": f.tipo, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.campo + "-" + f.nombre)}`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer. En el análisis solo queda que hubo una solicitud, sin nada que la una a esta persona.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
+  // Para empezar su estudio sin volver a escribir lo que ya dejó
+  if (p[1] === "para-estudio") {
+    const d = JSON.parse(s.datos), t = d.tarifa, n = s.tipo === "negocio" || t?.ambito === "negocio";
+    return json({ id: s.id, nombre: d.titular?.nombre || d.nombre || "", s: n ? "negocio" : "hogar", k: (t?.energia || d.avisos?.energia) === "gas" ? "gas" : "luz", peaje: t?.peaje || "", tarifa: t ? { compania: t.datos.compania, tarifa: t.datos.tarifa } : null, consumo: d.avisos?.consumo || null });
+  }
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   let r = await resultadoDe(env, s.id); if (!r) { await anotaSolicitud(env, s); r = await resultadoDe(env, s.id); }
   return pagina(TIPO[s.tipo], `<h1>${TIPO[s.tipo]}</h1>${s.modo === "prueba" ? '<p class="av">Solicitud de prueba.</p>' : ""}<dl>${fila("Recibida", fecha(s.creada))}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${d.titular ? fila("Titular", d.titular.tipo === "sociedad" ? "Sociedad" : "Autónomo") + fila(d.titular.tipo === "sociedad" ? "Razón social" : "Nombre", esc(d.titular.nombre)) + fila(d.titular.tipo === "sociedad" ? "CIF" : "NIF", esc(d.titular.nif)) + fila("Representante", esc(d.titular.representante)) + fila("DNI del representante", esc(d.firmanteNif)) : ""}${fila("Nombre", esc(d.nombre))}${fila("DNI o NIE", esc(d.nif))}${d.suministro ? fila("CUPS", esc(d.suministro.cups)) + (d.suministro.potencia ? fila("Potencia contratada", d.suministro.potencia === "mas10" ? "Más de 10 kW" : "10 kW o menos") : "") + fila("Dirección del suministro", esc(`${[d.suministro.calle, d.suministro.numero, d.suministro.piso].filter(Boolean).join(", ")}, ${d.suministro.cp} ${d.suministro.municipio}`)) : ""}${d.cp ? fila("Código postal", esc(lugarDe(d).texto)) : ""}${fila("Teléfono", esc(d.telefono))}${fila("Correo", esc(d.correo))}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
-${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl>${await cajaPase(env, y, "solicitud", s, lugarDe(d))}${panelEnvio(await envioDe(env, s.id), y.jefe)}${d.tarifa ? enHtml(d.tarifa) : ""}
+${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl><a class="bt p" href="/panel/estudio#solicitud=${s.id}">Hacer su estudio</a>${await cajaPase(env, y, "solicitud", s, lugarDe(d))}${panelEnvio(await envioDe(env, s.id), y.jefe)}${d.tarifa ? enHtml(d.tarifa) : ""}
 <h2>¿En qué acabó?</h2>${botones(r, "solicitud")}${d.avisos ? `<p class="s">Pidió avisos: si contrata, guarda también su tarifa en <a href="/panel/clientes">Clientes</a>.</p>` : ""}
-<form method="post" action="/panel/${s.id}/hecha"><button>${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form>${y.jefe ? `<form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>` : ""}`);
+<form method="post" action="/panel/${s.id}/hecha"><button name="a" value="${s.estado === "hecha" ? "nueva" : "hecha"}">${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form>${y.jefe ? `<form action="/panel/${s.id}/borrar"><button class="b">Borrar</button></form>` : ""}`);
 }
 
 export async function limpia(env, ahora = Date.now()) {

@@ -31,10 +31,17 @@ export async function identifica(req, env, correo) {
 }
 // Condición para las consultas. Lleva siempre un solo dato: y.v
 export const suyo = (y, columna) => y.jefe ? "? = '*'" : `${columna} IN (SELECT value FROM json_each(?))`;
+// Filtro «De quién»: una persona con todo lo de su gente, o solo lo propio. Va siempre además de suyo(), nunca en su lugar. Lleva un solo dato
+export function filtroDe(y, de, columna) {
+  if (de === "yo") return { de, sql: `${columna} IS ?`, v: y.id };
+  if (de && de !== y.id && y.ids.includes(de)) return { de, sql: `${columna} IN (SELECT value FROM json_each(?))`, v: JSON.stringify([de, ...y.bajo(de)]) };
+  return { de: "", sql: "? = ''", v: "" };
+}
+export const opcionesDe = y => { const l = orden(y, y.id).filter(x => x.m.estado !== "pedido"); return l.length ? [["", "Todos"], ["yo", "Solo lo mío"], ...l.map(({ m, nivel }) => [m.id, `${"— ".repeat(nivel)}${m.nombre}`])] : []; };
 export const deQuien = (y, canal) => canal === y.id ? "" : canal ? y.todos.get(canal)?.nombre || "" : "";
 
 // ---------- Pasar una solicitud o un cliente ----------
-const llano = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const llano = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // La zona admite localidades, provincias y códigos postales, enteros o solo el principio: "Gijón, 332"
 const coincide = (m, lugar) => !!lugar && llano(m.zona).split(/[,;/]| y /).map(x => x.trim()).filter(Boolean).some(z => /^\d{2,5}$/.test(z) ? lugar.cp.startsWith(z) : z.length > 2 && llano(lugar.texto).includes(z));
 const destinos = y => y.ids.filter(x => x !== y.id && y.activo(x)).map(x => y.todos.get(x));
@@ -46,7 +53,7 @@ export async function cajaPase(env, y, tipo, x, lugar = null) {
   const l = destinos(y).filter(m => m.id !== x.canal).map(m => ({ m, bien: coincide(m, lugar) })).sort((a, b) => b.bien - a.bien || ruta(y, a.m.id).localeCompare(ruta(y, b.m.id), "es"));
   const op = l.map(({ m, bien }) => `<option value="${esc(m.id)}">${esc(ruta(y, m.id))}${m.zona ? ` (${esc(m.zona)})` : ""}${bien ? ", es su zona" : ""}</option>`).join(""), mio = x.canal === y.id;
   if (!op && mio && !results.length) return "";
-  return `<h2>¿Quién lo lleva?</h2><p><b>${mio ? "Tú" : esc(y.todos.get(x.canal)?.nombre || "Tú")}</b></p>${op || !mio ? `<form class="campos" method="post" action="/panel/equipo/pasar"><input type="hidden" name="tipo" value="${tipo}"><input type="hidden" name="id" value="${esc(x.id)}"><label>Pasar a<select name="a" required><option value="">Elige</option>${mio ? "" : `<option value="yo">A mí</option>`}${op}</select></label><button>Pasar</button></form>` : ""}${results.length ? `<p class="s" style="margin-top:14px">${results.map(p => `${fecha(p.cuando)}: de ${esc(quien(p.de))} a ${esc(quien(p.a))}`).join("<br>")}</p>` : ""}`;
+  return `<h2>¿Quién lo lleva?</h2><p><b>${mio ? "Tú" : esc(y.todos.get(x.canal)?.nombre || "Tú")}</b></p>${op || !mio ? `<form class="campos" method="post" action="/panel/equipo/pasar"><input type="hidden" name="tipo" value="${tipo}"><input type="hidden" name="id" value="${esc(x.id)}"><input type="hidden" name="de" value="${esc(x.canal)}"><label>Pasar a<select name="a" required><option value="">Elige</option>${mio ? "" : `<option value="yo">A mí</option>`}${op}</select></label><button>Pasar</button></form>` : ""}${results.length ? `<p class="s" style="margin-top:14px">${results.map(p => `${fecha(p.cuando)}: de ${esc(quien(p.de))} a ${esc(quien(p.a))}`).join("<br>")}</p>` : ""}`;
 }
 
 async function pasa(req, env, y) {
@@ -56,6 +63,8 @@ async function pasa(req, env, y) {
   if (!x) return no();
   const ir = tipo === "cliente" ? `/panel/clientes/${x.id}` : `/panel/${x.id}`;
   if (x.canal === a) return vuelve(ir);
+  // Otra persona lo ha pasado mientras esta página estaba abierta
+  if (f.has("de") && f.get("de") !== (x.canal || "")) return pagina("Ha cambiado", `<h1>Ya lo ha pasado otra persona</h1><p>Ahora lo lleva ${x.canal === y.id ? "tu panel" : esc(y.todos.get(x.canal)?.nombre || "otra persona")}. No hemos cambiado nada.</p><p><a href="${ir}">Ver cómo está ahora</a></p>`, 409);
   // La solicitud, su ficha de cliente y su resultado van siempre juntos
   const sol = tipo === "solicitud" ? x.id : JSON.parse(x.consentimiento).solicitud || "", cl = tipo === "cliente" ? x.id : "", por = y.como ? null : y.id, ahora = Date.now();
   const deCliente = `(id = ?2 OR (?3 <> '' AND json_extract(consentimiento, '$.solicitud') = ?3))`;
@@ -79,7 +88,7 @@ const escribe = (env, para, asunto, hola, texto, url) => enviaInterno(env, para,
 const ESTILO = `<style>.eq li{padding:14px 0 0}.eq>li{border:1.5px solid #cfe0d7;border-radius:14px;padding:16px;margin-top:14px}.eq ul{margin:14px 0 0 10px;border-left:3px solid #1fe082;padding-left:18px}.eq ul>li+li{border-top:1px solid #cfe0d7;margin-top:14px}.eq ul>li:first-child{padding-top:0}.fi{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between;align-items:center}.fi>div:first-child{flex:1 1 260px}.fi b{font-size:18px;overflow-wrap:anywhere}.fi span{display:block;color:#4a6458}.fi .ni{display:inline-block;background:#e3fbee;color:#06402a;font-weight:600;font-size:14px;border-radius:7px;padding:2px 9px;margin-bottom:4px}.fi form{margin:0}.fi .bt{margin:0;display:flex;align-items:center}.ac{display:flex;flex-wrap:wrap;gap:8px}</style>`;
 // 1: depende de quien lleva la web. 2: de un canal. Y así hacia abajo
 const nivelDe = (y, m) => { const n = y.cadena(m.id)?.length || 1; return n === 1 ? "Canal" : n === 2 ? "Subcanal" : `Subcanal de nivel ${n - 1}`; };
-const orden = (y, padre, nivel = 0) => [...y.todos.values()].filter(m => m.padre === padre).flatMap(m => [{ m, nivel }, ...orden(y, m.id, nivel + 1)]);
+export const orden = (y, padre, nivel = 0) => [...y.todos.values()].filter(m => m.padre === padre).flatMap(m => [{ m, nivel }, ...orden(y, m.id, nivel + 1)]);
 
 function ficha(y, m, padre, boton) {
   const prohibidos = m ? [m.id, ...y.bajo(m.id)] : [], op = [[y.id ?? "", "De ti"], ...orden(y, y.id).filter(x => x.m.estado !== "pedido" && !prohibidos.includes(x.m.id)).map(x => [x.m.id, `${"— ".repeat(x.nivel)}${x.m.nombre}`])];
@@ -156,7 +165,7 @@ export async function panelEquipo(req, env, url, p, y) {
 }
 // Lo que tenía pasa a quien está por encima
 const quita = (env, m) => [...["solicitudes", "clientes", "comparativas", "resultados"].map(t => env.DB.prepare(`UPDATE ${t} SET canal = (SELECT padre FROM miembros WHERE id = ?1) WHERE canal = ?1`).bind(m.id)),
-  env.DB.prepare("UPDATE miembros SET padre = (SELECT padre FROM miembros WHERE id = ?1) WHERE padre = ?1").bind(m.id), env.DB.prepare("DELETE FROM ajustes WHERE instr(clave, 'oferta@' || ? || ':') = 1").bind(m.id), env.DB.prepare("DELETE FROM miembros WHERE id = ?").bind(m.id)];
+  env.DB.prepare("UPDATE miembros SET padre = (SELECT padre FROM miembros WHERE id = ?1) WHERE padre = ?1").bind(m.id), env.DB.prepare("DELETE FROM ajustes WHERE instr(clave, 'oferta@' || ?1 || ':') = 1 OR clave = 'firma:' || ?1").bind(m.id), env.DB.prepare("DELETE FROM miembros WHERE id = ?").bind(m.id)];
 
 // ---------- Equipo y solicitudes inventados, para probar ----------
 async function inventa(env, y) {
@@ -179,7 +188,7 @@ async function quitaInventado(env, y) {
 // ---------- Cabecera de cada página, según quién la mira ----------
 export async function conMenu(r, y, url) {
   if (!(r.headers.get("content-type") || "").startsWith("text/html")) return r;
-  const l = [["/panel", "Solicitudes"], ["/panel/clientes", "Clientes"], ["/panel/avisos", "Avisos"], ["/panel/estudio", "Estudios"], ...y.jefe ? [["/panel/facturas", "Facturas"], ["/panel/analisis", "Análisis"]] : [], ["/panel/equipo", "Equipo"]];
+  const l = [["/panel", "Inicio"], ["/panel/solicitudes", "Solicitudes"], ["/panel/clientes", "Clientes"], ["/panel/avisos", "Avisos"], ["/panel/estudio", "Estudios"], ...y.jefe ? [["/panel/facturas", "Facturas"], ["/panel/analisis", "Análisis"]] : [], ["/panel/equipo", "Equipo"]];
   const nav = `<nav>${l.map(([u, t]) => `<a href="${u}"${url.pathname === u ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
   const banda = y.como ? `<div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:#052a1b;color:#fff;padding:10px max(4vw,16px);font:600 16px Figtree,sans-serif"><span>Estás viendo el panel de ${esc(y.nombre)}. Lo que hagas aquí cuenta de verdad.</span><form method="post" action="/panel/equipo/salir" style="margin:0"><button style="min-height:40px;padding:6px 14px;background:#fff;color:#06402a">Volver al mío</button></form></div>` : "";
   const h = new Headers(r.headers); h.delete("content-length"); h.delete("etag");

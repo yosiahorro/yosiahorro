@@ -76,3 +76,13 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - Para que una persona entre hacen falta las dos cosas: estar en el equipo y tener su correo en la política de Cloudflare Access.
 - El menú de todas las páginas del panel lo pone `conMenu()`.
 - En modo prueba, el aviso de que han pasado una solicitud llega a `AVISO_PARA`, no al comercial.
+
+## Inicio, listas y portada de Estudios
+
+- `/panel` es la portada con lo pendiente (`servidor/inicio.js`). Las solicitudes están en `/panel/solicitudes`; cada una sigue en `/panel/<id>`.
+- `servidor/lista.js`: buscador, filtros y páginas de Solicitudes, Clientes y Estudios. Se busca en la columna `busca` (migración 0011), que la base de datos calcula al leer. Aplicar la migración ANTES de publicar: sin ella no se abren las listas. Solo añade columnas y un índice, así que la versión anterior del servidor funciona con ella puesta.
+- El filtro «De quién» (`filtroDe`) va siempre además de `suyo()`, nunca en su lugar.
+- Estudios: `/panel/comparativas` devuelve 24 tarjetas por página, sin la factura; `/panel/comparativas/<id>`, el estudio entero. Las cifras por persona salen de `resultados` (`/panel/rendimiento`), que no lleva nombres de clientes y dura 25 meses.
+- Duplicar pone un código en `campos.suministro`: así el segundo suministro cuenta como otro cliente en el análisis y no como una corrección del primero.
+- La firma de cada uno está en `ajustes`, clave `firma:<miembro>` (`firma:` la de quien lleva la web).
+- Si dos personas tocan lo mismo a la vez: marcar dice siempre el estado final, y pasar una solicitud o guardar una ficha de cliente se para con un aviso si otra persona la ha cambiado antes.

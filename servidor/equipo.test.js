@@ -34,7 +34,7 @@ test("quien no está en el equipo no entra", async () => {
 
 test("cada uno ve todo lo suyo y lo de su gente, y nada más", async () => {
   const { pide } = await monta();
-  for (const [c, ve] of Object.entries(VE)) for (const [ruta, marca] of [["/panel", "Persona"], ["/panel/clientes", "Cliente"], ["/panel/avisos", "Cliente"], ["/panel/analisis/marcar", "Persona"], ["/panel/comparativas", "Estudio"]]) {
+  for (const [c, ve] of Object.entries(VE)) for (const [ruta, marca] of [["/panel", "Persona"], ["/panel/solicitudes", "Persona"], ["/panel/clientes", "Cliente"], ["/panel/avisos", "Cliente"], ["/panel/analisis/marcar", "Persona"], ["/panel/comparativas", "Estudio"]]) {
     const { t, estado } = await pide(c, ruta); assert.equal(estado, 200, ruta);
     for (const i of [0, 1, 2, 3]) assert.equal(t.includes(`${marca}${i}`), ve.includes(i), `${c} ${ruta} ${i}`);
   }
