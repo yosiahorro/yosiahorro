@@ -42,7 +42,7 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 ## Envío automático al CRM
 
-`servidor/crm.js`. Apagado mientras `CRM` esté vacío; `simulado` ensaya sin salir de aquí y `api` envía. La clave es el secreto `CRM_CLAVE`. La dirección y las equivalencias entre las tarifas de la web y las del CRM están en D1, tabla `ajustes`, clave `crm`, con copia en `privado/crm/`. No van en el repositorio.
+`servidor/crm.js`. Encendido en modo ensayo desde el 28-12-2026. Con `CRM` vacío se apaga; `simulado` ensaya sin salir de aquí y `api` envía. La clave es el secreto `CRM_CLAVE`. La dirección y las equivalencias entre las tarifas de la web y las del CRM están en D1, tabla `ajustes`, clave `crm`, con copia en `privado/crm/`. No van en el repositorio.
 
 - Antes de publicar esta versión, aplicar en D1 la migración 0006, aunque el CRM siga apagado: borrar solicitudes usa la tabla `envios`.
 - Solo van al CRM las tarifas con equivalente. En esas, el formulario pide además titular, DNI, CUPS y dirección. Si el Excel del mes cambia el nombre de una tarifa, hay que actualizar su equivalencia.

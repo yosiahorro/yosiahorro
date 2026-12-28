@@ -35,7 +35,7 @@
     "CORREO_CLIENTES": "hola@yosiahorro.com",
     // Envío automático de contratos. Vacío: apagado. simulado: ensaya sin enviar nada. api: envía al CRM.
     // Con "api" hacen falta el secreto CRM_CLAVE y la configuración de servidor/crm.js.
-    "CRM": "",
+    "CRM": "api",
     // Acceso al panel con Cloudflare Access. Sin estos dos datos, el panel no se abre.
     "ACCESO_EQUIPO": "yosiahorro",
     "ACCESO_AUD": "931f092329a3e5889e709a7d46ac81fd80607807507059af0f02c611f6e2bbd2"
