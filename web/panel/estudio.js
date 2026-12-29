@@ -210,7 +210,7 @@ async function guardaCopia() {
   const c = { nombre: D.nombre, oferta: [D.o.compania, D.o.tarifa].filter(Boolean).join(", "), anual: D.anual, fecha: iso(new Date()), hasta: V.hay() ? V.incluidos().map(x => x.e.hasta).filter(Boolean).sort()[0] || null : hasta, campos: V.hay() ? comunes() : { s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "*", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", suministro, solicitud, ...Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) }, ...V.hay() ? { suministros: V.copia().lista } : {} };
   // La misma comparativa descargada dos veces, en PDF y en imagen, se guarda una sola vez
   const firma = JSON.stringify(c); if (copia?.firma === firma) return; const id = crypto.randomUUID(); copia = { firma, id };
-  try { await pide(`comparativas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: firma }); sucio = false; $("copia").textContent = "Copia guardada en tu panel durante 7 días."; }
+  try { await pide(`comparativas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: firma }); sucio = false; $("copia").textContent = "Copia guardada en tu panel durante 7 días, o 30 si contrata."; }
   catch (x) { copia = null; $("copia").textContent = `El estudio está hecho, pero la copia no se ha guardado. ${x.message}`; }
 }
 function abre(h) {
@@ -329,7 +329,7 @@ async function equipo() {
     const d = await trae(`rendimiento?dias=${$("edias").value}`), t = d.total, celdas = f => [nf(f.estudios, 0), nf(f.clientes, 0), nf(f.contratados, 0), nf(f.firma, 0), nf(f.pendientes, 0), f.estudios ? dinero(f.media) : ""].map((v, i) => `<td>${v}${i === 2 ? `<span class="ba"><u style="width:${f.clientes ? f.contratados / f.clientes * 100 : 0}%"></u></span>` : ""}</td>`).join("");
     $("eqt").textContent = d.filas.length ? "Cómo va cada uno" : "Cómo voy";
     $("rk").innerHTML = `<table><thead><tr><th scope="col">${d.filas.length ? "Persona" : ""}</th><th scope="col">Estudios</th><th scope="col">Clientes</th><th scope="col">Contratados</th><th scope="col">En firma</th><th scope="col">Sin marcar</th><th scope="col">Ahorro medio al año</th></tr></thead><tbody>${d.filas.map(f => `<tr><th scope="row" style="padding-left:${f.nivel * 24}px"><button type="button" class="lk" data-de="${esc(f.id)}">${esc(f.nombre)}</button>${f.conGente ? `<br><span class="s">con su gente</span>` : ""}</th>${celdas(f)}</tr>`).join("")}</tbody><tfoot><tr><th scope="row">${d.filas.length ? "Todos" : "Tú"}</th>${celdas(t)}</tr></tfoot></table>`;
-    $("eqn").innerHTML = `${d.filas.length ? "Pulsa un nombre para ver sus estudios. " : ""}La barra es la parte de clientes que ha contratado. Las cifras se conservan aunque los estudios se borren a los 7 días, y los que ya se borraron se pueden seguir marcando <a href="/panel/analisis/marcar">aquí</a>.`;
+    $("eqn").innerHTML = `${d.filas.length ? "Pulsa un nombre para ver sus estudios. " : ""}La barra es la parte de clientes que ha contratado. Las cifras se conservan aunque los estudios se borren, y los que ya se borraron se pueden seguir marcando <a href="/panel/analisis/marcar">aquí</a>.`;
   } catch (x) { $("rk").textContent = x.message; }
 }
 function pestana(t) { tab = t; $("lis").hidden = t !== "lista"; $("eq").hidden = t !== "eq"; todos("[data-tab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === t)); if (t === "eq") equipo(); }

@@ -1,11 +1,11 @@
 // Estudio personalizado, solo en el panel. El cálculo y el PDF se hacen en el navegador.
-// En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días.
+// En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días, o 30 desde el contrato si el cliente contrata.
 import { anotaEstudio, marcaSolicitud, quitaEstudio, RESULTADO, resultadoDe } from "./analisis.js";
 import { deQuien, filtroDe, opcionesDe, orden, parteDe, suyo } from "./equipo.js";
 import { conservaEstudios } from "./clientes.js";
 import { hoyES } from "./correo.js";
 import { contiene, hoja, palabras, uno } from "./lista.js";
-export const DIAS_COMPARATIVA = 7;
+export const DIAS_COMPARATIVA = 7, DIAS_CONTRATADO = 30;
 const MAX = 400000, CLAVE = /^[a-z0-9-]{1,80}$/;
 const cab = { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" };
 const json = (o, status = 200) => Response.json(o, { status, headers: cab });
@@ -52,10 +52,13 @@ async function ofertas(req, env, p, y) {
 }
 
 const masDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-const PLAZO = DIAS_COMPARATIVA * 24 * 3600e3;
+const DIA = 24 * 3600e3, PLAZO = DIAS_COMPARATIVA * DIA;
+// Condición de los estudios que siguen vivos: los de los últimos 7 días y los contratados, hasta 30 días desde que se marcaron. c: el nombre de la tabla en la consulta
+export const vive = (c, ahora = Date.now()) => `(${c}.creada >= ${ahora - PLAZO} OR (${c}.creada >= ${ahora - PLAZO - DIAS_CONTRATADO * DIA} AND EXISTS (SELECT 1 FROM resultados v WHERE v.ref = ${c}.id AND v.resultado = 'contratado' AND v.cerrado > '${masDias(hoyES(ahora), -DIAS_CONTRATADO)}')))`;
+const caduca = r => Math.max(r.creada + PLAZO, r.resultado === "contratado" && r.cerrado ? Date.parse(r.cerrado) + DIAS_CONTRATADO * DIA : 0);
 export async function caducanComparativas(env, ahora = Date.now()) {
-  await conservaEstudios(env, ahora - PLAZO);
-  return env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+  await conservaEstudios(env, `NOT ${vive("c", ahora)}`);
+  return env.DB.prepare(`DELETE FROM comparativas WHERE NOT ${vive("comparativas", ahora)}`).run();
 }
 
 export const MAX_SUMINISTROS = 50;
@@ -73,12 +76,12 @@ function comparativaValida(c) {
 const ORDEN = { "": "c.creada DESC", ahorro: "json_extract(c.datos, '$.anual') DESC, c.creada DESC", borra: "c.creada", nombre: "c.busca" }, TARJETAS = 24;
 // Una página de tarjetas, sin los datos de la factura: esos se piden al abrir cada estudio
 async function listaComparativas(env, url, y) {
-  const v = k => url.searchParams.get(k) || "", desde = Date.now() - PLAZO, de = filtroDe(y, v("de"), "c.canal"), base = `FROM comparativas c LEFT JOIN resultados r ON r.ref = c.id WHERE c.creada >= ? AND ${suyo(y, "c.canal")}`;
+  const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "c.canal"), base = `FROM comparativas c LEFT JOIN resultados r ON r.ref = c.id WHERE ${vive("c")} AND ${suyo(y, "c.canal")}`;
   const donde = `${base} AND ${de.sql} AND instr(CASE json_extract(c.datos, '$.campos.k') WHEN 'gas' THEN 'gas' WHEN 'varios' THEN json_extract(c.datos, '$.energias') ELSE 'luz' END, ?) > 0 AND ? IN ('', CASE json_extract(c.datos, '$.campos.s') WHEN 'negocio' THEN 'negocio' ELSE 'hogar' END) AND ? IN ('', r.resultado) AND ${contiene("c.busca")}`;
-  const datos = [desde, y.v, de.v, uno(v("k"), ["luz", "gas"]), uno(v("s"), ["hogar", "negocio"]), uno(v("r"), Object.keys(RESULTADO)), palabras(v("q"))];
-  const [t, { n }] = await Promise.all([env.DB.prepare(`SELECT count(*) n, avg(json_extract(c.datos, '$.anual')) media, count(DISTINCT CASE r.resultado WHEN 'contratado' THEN r.grupo END) contratados, count(DISTINCT CASE r.resultado WHEN 'firma' THEN r.grupo END) firma ${base}`).bind(desde, y.v).first(), env.DB.prepare(`SELECT count(*) n ${donde}`).bind(...datos).first()]);
-  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, json_remove(c.datos, '$.suministros') datos, (SELECT count(*) FROM json_each(c.datos, '$.suministros') j WHERE json_extract(j.value, '$.entra') = 1) suministros, r.resultado, EXISTS (SELECT 1 FROM firmas f WHERE f.copia = c.id AND f.estado = 'enviado' AND f.caduca > ${Date.now()}) espera ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
-  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", n: r.suministros, s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, espera: !!r.espera, caduca: r.creada + PLAZO }; }) });
+  const datos = [y.v, de.v, uno(v("k"), ["luz", "gas"]), uno(v("s"), ["hogar", "negocio"]), uno(v("r"), Object.keys(RESULTADO)), palabras(v("q"))];
+  const [t, { n }] = await Promise.all([env.DB.prepare(`SELECT count(*) n, avg(json_extract(c.datos, '$.anual')) media, count(DISTINCT CASE r.resultado WHEN 'contratado' THEN r.grupo END) contratados, count(DISTINCT CASE r.resultado WHEN 'firma' THEN r.grupo END) firma ${base}`).bind(y.v).first(), env.DB.prepare(`SELECT count(*) n ${donde}`).bind(...datos).first()]);
+  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, json_remove(c.datos, '$.suministros') datos, (SELECT count(*) FROM json_each(c.datos, '$.suministros') j WHERE json_extract(j.value, '$.entra') = 1) suministros, r.resultado, r.cerrado, EXISTS (SELECT 1 FROM firmas f WHERE f.copia = c.id AND f.estado = 'enviado' AND f.caduca > ${Date.now()}) espera ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
+  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", n: r.suministros, s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, espera: !!r.espera, caduca: caduca(r) }; }) });
 }
 // Cómo va cada uno: sale de la estadística, que no lleva nombres de clientes y sigue ahí cuando se borran los estudios.
 // Quien tiene gente a su cargo lleva sumado lo de su gente. Cada uno ve solo su rama
@@ -103,10 +106,10 @@ async function firma(req, env, y) {
 async function comparativas(req, env, url, p, y) {
   if (p.length === 1 && req.method === "GET") return listaComparativas(env, url, y);
   if (!(p.length === 2 || (p.length === 3 && p[2] === "resultado" && req.method === "POST")) || !/^[0-9a-f-]{36}$/.test(p[1])) return json({ error: "Comparativa no válida." }, 400);
-  const hay = await env.DB.prepare("SELECT canal, creada, datos FROM comparativas WHERE id = ?").bind(p[1]).first();
+  const hay = await env.DB.prepare(`SELECT canal, creada, datos, ${vive("c")} vive FROM comparativas c WHERE id = ?`).bind(p[1]).first();
   if (hay && !y.jefe && !y.ids.includes(hay.canal)) return json({ error: "Comparativa no válida." }, 404);
   if (req.method === "GET" || p[2]) {
-    if (!hay || hay.creada < Date.now() - PLAZO) return json({ error: "Este estudio ya no está. Puede que lo haya borrado otra persona." }, 404);
+    if (!hay?.vive) return json({ error: "Este estudio ya no está. Puede que lo haya borrado otra persona." }, 404);
     if (req.method === "GET") return json({ ...JSON.parse(hay.datos), id: p[1], creada: hay.creada });
     const r = String((await req.json().catch(() => null))?.r);
     if (!Object.hasOwn(RESULTADO, r) || !await resultadoDe(env, p[1])) return json({ error: "Este estudio no se puede marcar." }, 400);

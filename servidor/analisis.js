@@ -1,6 +1,7 @@
 // Análisis de la web y de los estudios. Se guardan contadores por día y en qué acaba cada solicitud, sin datos de personas.
 import { hoyES, sumaMeses } from "./correo.js";
 import { deQuien, filtroDe, opcionesDe, repartoDe, suyo } from "./equipo.js";
+import { DIAS_COMPARATIVA, DIAS_CONTRATADO } from "./estudio.js";
 import { cabecera, contiene, filtros, hoja, palabras, pie, uno, vuelta } from "./lista.js";
 import { cifras, esc, et, fila as filaDe, pagina, vacio } from "./pagina.js";
 
@@ -151,7 +152,7 @@ async function paginaMarcar(req, env, url, y) {
   return pagina("Marcar contratos", `<style>.fx{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,150px) 412px}.fx.sin>div:first-child>a{color:#4a6458;pointer-events:none}@media(max-width:1000px){.fx{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fx .bs{grid-column:1/-1}}@media(max-width:560px){.fx{grid-template-columns:minmax(0,1fr)}}</style>${y.jefe ? `<a class="vo" href="/panel/analisis">‹ Análisis</a>` : ""}<h1>¿En qué acabó cada uno?</h1><p class="s" style="max-width:75ch;margin:-8px 0 20px">Si un cliente tenía varios estudios, basta con marcar el bueno. «No cuenta» es para pruebas y repetidos.</p>
 ${cabecera("/panel/analisis/marcar", f, "Nombre, teléfono, tarifa…", ["ver", [["", "Sin marcar", n[""]], ["firma", "Enviados a firma", n.firma], ["cerrados", "Cerrados este último mes", n.cerrados]]], [["clase", "De dónde viene", [["", "Todos"], ...Object.entries(CLASE)]], ...gente.length ? [["de", "De quién", gente]] : []])}
 ${l.length ? `<ul class="fs">${l.map(fila).join("")}</ul>${pie("/panel/analisis/marcar", f, h, n[f.ver])}` : filtra ? vacio("Ninguno coincide", "Prueba con otra palabra o quita algún filtro.") : vacio(f.ver ? "Todavía no hay ninguno" : "Está todo marcado")}
-<p class="s" style="margin-top:28px;max-width:80ch">El nombre desaparece cuando se borran sus datos: a los 7 días en los estudios y a los ${Number(env.DIAS)} en las solicitudes. Después lo puedes seguir marcando por la fecha, la oferta y el ahorro.</p>`);
+<p class="s" style="margin-top:28px;max-width:80ch">El nombre desaparece cuando se borran sus datos: a los ${DIAS_COMPARATIVA} días en los estudios (${DIAS_CONTRATADO} si contrató) y a los ${Number(env.DIAS)} en las solicitudes. Después lo puedes seguir marcando por la fecha, la oferta y el ahorro.</p>`);
 }
 
 // ---------- Cuentas ----------
@@ -287,5 +288,5 @@ export async function panelAnalisis(req, env, url, p, y) {
   const enlace = (x, t, ya) => `<a href="${ir(x)}"${ya ? ' aria-current="true"' : ""}>${t}</a>`;
   const arriba = `<div class="fl">${muestra ? "" : `<nav class="fil" aria-label="Fechas">${Object.entries(PERIODOS).map(([k, t]) => enlace({ p: k }, t, per.p === k)).join("")}</nav>`}<nav class="fil" aria-label="Para quién">${[["", "Hogar y negocio"], ["hogar", "Solo hogar"], ["negocio", "Solo negocio"]].map(([k, t]) => enlace({ a: k }, t, ambito === k)).join("")}</nav></div>${muestra ? "" : `<details${per.p ? "" : " open"} style="margin:-12px 0 18px"><summary>Elegir fechas</summary><form class="fil" action="/panel/analisis"><label>Desde<input type="date" name="desde" value="${per.desde}" required></label><label>Hasta<input type="date" name="hasta" value="${per.hasta}" required></label>${ambito ? `<input type="hidden" name="a" value="${ambito}">` : ""}${q.get("m") ? `<input type="hidden" name="m" value="${modo}">` : ""}<button>Ver</button></form></details>`}`;
   const aviso = muestra ? `<p class="av"><b>Datos inventados</b> para ver cómo quedará la página. <a href="/panel/analisis">Ver tus datos</a></p>` : modo === "prueba" ? `<p class="av">${env.MODO === "real" ? `Estás viendo la fase de prueba. <a href="/panel/analisis">Ver los datos reales</a>` : `La web está en fase de prueba. Al abrirla, estas cifras empiezan de cero, menos tus estudios. <a href="/panel/analisis?ejemplo=1">Ver un ejemplo con datos inventados</a>`}</p>` : "";
-  return pagina("Análisis", `${ESTILO}<div class="cab"><h1>Análisis</h1>${muestra ? "" : `<a class="bt" href="/panel/analisis/marcar">Marcar contratos</a>`}</div>${aviso}${arriba}${pend ? `<div class="falta"><span><b>${num(pend, "cliente", "clientes")} sin marcar.</b> Di en qué acabaron para que las conversiones salgan bien.</span><a class="bt" href="/panel/analisis/marcar">Marcar</a></div>` : ""}${cuerpo(datos, ambito, per)}`);
+  return pagina("Análisis", `${ESTILO}<h1>Análisis</h1>${aviso}${arriba}${pend ? `<div class="falta"><span><b>${num(pend, "cliente", "clientes")} sin marcar.</b> Di en qué acabaron para que las conversiones salgan bien.</span><a class="bt" href="/panel/analisis/marcar">Marcar</a></div>` : ""}${cuerpo(datos, ambito, per)}`);
 }
