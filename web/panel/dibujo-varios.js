@@ -1,10 +1,10 @@
-// El estudio de un cliente con varios suministros: portada con el ahorro total y, después, una hoja completa por suministro.
+// El estudio de un cliente con varios suministros: portada con el ahorro total y, después, una hoja con las cuentas de cada suministro.
 // Mismo estilo y mismas piezas que el de uno solo, que sigue en dibujo.js.
 import { bloqueCondiciones, CORAL, DA, ent, ficha, G, hojaCuentas, MA, pagina, pie, pincel, RAYA, SOL, SUAVE, TEXTO, TINTA, titular, cadaMes, VIVO } from "./dibujo.js";
 
 const euros = n => `${ent(n)}\u00a0€`, TONOS = [VIVO, SOL, CORAL, "#c9ee8f", "#7fe9bd", RAYA];
 // Las hojas del PDF y de «Ver», sea un suministro o varios. Cada una es una función que la dibuja: con 50 suministros no caben todas en memoria
-export const hojas = d => d.varios ? [e => portada(d, e), ...d.varios.map(x => e => pagina(x, e))] : [e => pagina(d, e), e => hojaCuentas(d, e)];
+export const hojas = d => d.varios ? [e => portada(d, e), ...d.varios.map(x => e => hojaCuentas(x, e))] : [e => pagina(d, e), e => hojaCuentas(d, e)];
 export const dice = (d, i) => !i ? "" : d.varios ? `Hoja ${i + 1}, ${d.varios[i - 1].nombre}` : "Segunda hoja, con las cuentas";
 // Pone las hojas en caja y devuelve cómo soltarlas. Con varios suministros, solo están dibujadas las que se ven y las de al lado
 export function cuelga(caja, d, nombre, raiz = null) {

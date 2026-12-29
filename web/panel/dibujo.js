@@ -69,20 +69,20 @@ function bloqueUso({ g, t, p, caja }, d) {
   }
   if (d.nota) { const xn = d.reparto ? X : MA, an = DA - xn; t(`Nota de ${d.gestor || "YoSíAhorro"}`, xn, y, { z: 23, w: 700, max: an }); p(d.nota, xn, y + 34, an, { z: 22, lineas: 2, alto: 30 }); }
 }
-export function pie(P, d, letra) {
+export function pie(P, d, letra, lineas = 3) {
   const { g, t, p } = P;
   g.fillStyle = CLARO; g.fillRect(0, 1646, 1240, 108);
   P.encaja(d.cerdito, MA, 1669, 60, 60);
   t(d.gestor ? `Preparado por ${d.gestor}` : "Preparado por YoSíAhorro", MA + 78, 1694, { z: 24, w: 700, max: 400 }); t(d.telefono || "yosiahorro.com", MA + 78, 1724, { z: 23, w: 600, c: TEXTO });
-  p(letra, 590, 1679, DA - 590, { z: 16.5, c: SUAVE, alto: 22, lineas: 3 });
+  p(letra, 590, lineas > 3 ? 1672 : 1679, DA - 590, { z: 16.5, c: SUAVE, alto: lineas > 3 ? 21 : 22, lineas });
 }
 
 export function pagina(d, escala = 2) {
   const W = 1240, H = 1754, M = 76, D = W - M, P = pincel(W, H, escala), { g, t, p, cifra, caja } = P;
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = VIVO; g.fillRect(0, 0, W, 736);
   P.encaja(d.marca, M, 56, 330, 68, true);
-  t(d.hoja || "Estudio personalizado", D, 84, { z: 27, w: 700, a: "right" }); t(d.hoy, D, 117, { z: 23, a: "right" });
-  t(d.para || "Hecho a medida para", M, 214, { z: 32, w: 600, max: D - M });
+  t("Estudio personalizado", D, 84, { z: 27, w: 700, a: "right" }); t(d.hoy, D, 117, { z: 23, a: "right" });
+  t("Hecho a medida para", M, 214, { z: 32, w: 600 });
   t(d.nombre, M - 3, 298, { z: 90, w: 700, f: G, max: D - M });
   t(d.base, M, 352, { z: 26, max: D - M });
 
@@ -136,26 +136,32 @@ function barras({ t, caja }, m, x, y, w) {
   t(m.n, x, y, { z: 25, w: 700, max: w }); t(m.u, x, y + 28, { z: 19, c: SUAVE, max: w });
   [[m.hoy, CORAL, "hoy"], [m.nueva, VIVO, "nueva"]].forEach(([v, c, n], i) => { const yy = y + 46 + i * 50; caja(x, yy, Math.max(6, b * v / k), 42, [0, 8, 8, 0], c); if (b * v / k > 90) t(n === "hoy" ? "Hoy" : "Nueva", x + 14, yy + 28, { z: 20, w: 600 }); t(precio(v, m.dec), x + w, yy + 30, { z: 25, w: 700, f: G, a: "right", max: 124 }); });
 }
-// Segunda hoja: de dónde sale cada importe y qué cambia con cada precio
+// Segunda hoja: de dónde sale cada importe y qué cambia con cada precio. Con varios suministros hay una por cada uno (d.para), con su nombre y su ahorro
 export function hojaCuentas(d, escala = 2) {
   const W = 1240, H = 1754, M = MA, D = DA, P = pincel(W, H, escala), { g, t, caja } = P, c = d.cuentas;
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = VIVO; g.fillRect(0, 0, W, 316);
-  P.encaja(d.marca, M, 50, 290, 60, true); t(d.nombre, D, 78, { z: 25, w: 700, a: "right", max: 620 }); t(d.hoy, D, 108, { z: 21, a: "right" });
+  P.encaja(d.marca, M, 50, 290, 60, true); t(d.para || d.nombre, D, 78, { z: 25, w: 700, a: "right", max: 620 }); t(d.para ? `${d.hoja}. ${d.hoy}` : d.hoy, D, 108, { z: 21, a: "right" });
+  if (d.para) {
+    const X = 792, A = D - X; t(d.nombre, M - 2, 200, { z: 66, w: 700, f: G, max: X - M - 36 }); P.p(d.que, M, 243, X - M - 36, { z: 24, alto: 32, lineas: 2 });
+    caja(X, 134, A, 152, 20, TINTA); t(d.variable ? `Ahorro a precios de ${d.variable.de}` : "Tu ahorro al año", X + 26, 172, { z: 23, w: 700, c: "#fff", max: A - 52 }); P.cifra(ent(d.anual), X + 24, 238, 74, A - 50, VIVO); t(`${eur(d.total - d.nuevo.tot)} menos en esta factura`, X + 26, 268, { z: 20, w: 600, c: "#fff", max: A - 52 });
+  } else {
   t("Las cuentas, a la vista", M - 2, 216, { z: 78, w: 700, f: G }); t(`Con ${d.o.compania} ${d.o.tarifa}, esta factura baja de ${eur(d.total)} a ${eur(d.nuevo.tot)}${d.iva}.`, M, 268, { z: 26, max: D - M });
+  }
 
   t("Lo que pagas hoy y lo que pagarías", M, 378, { z: 32, w: 700, f: G });
   const wm = (D - M - 72) / 3; c.media.forEach((m, i) => barras(P, m, M + i * (wm + 36), 424, wm));
   if (c.media.length === 1) P.p(c.explica, M + wm + 72, 462, D - M - wm - 72, { z: 25, alto: 36, lineas: 4 });
 
   t("Tu factura nueva, línea a línea", M, 636, { z: 32, w: 700, f: G });
-  const L = [...c.uso, ...c.resto], y0 = 688, h = Math.min(64, 676 / (L.length + 1)), xq = 640, xp = 900, z = h < 40 ? 21 : 23;
+  const L = [...c.uso, ...c.resto], y0 = 688, h = d.para ? Math.min(62, 610 / (L.length + .5)) : Math.min(64, 676 / (L.length + 1)), xq = 640, xp = 900, z = h < 40 ? 21 : 23;
   t("Tu consumo", xq, y0 - 12, { z: 20, w: 600, c: SUAVE, a: "right" }); t("Precio", xp, y0 - 12, { z: 20, w: 600, c: SUAVE, a: "right" }); t("Importe", D, y0 - 12, { z: 20, w: 600, c: SUAVE, a: "right" });
   L.forEach((l, i) => { const y = y0 + i * h, b = y + h * .5 + z * .35; g.fillStyle = i === c.uso.length ? "#789186" : RAYA; g.fillRect(M, y, D - M, 1.5); t(l.n, M, b, { z, w: 600, max: 330 }); if (l.p) { t(l.q, xq, b, { z, a: "right", max: 230 }); t(l.p, xp, b, { z, a: "right", max: 240 }); } else if (l.q) t(l.q, xp, b, { z, c: SUAVE, a: "right", max: 470 }); t(l.v, D, b, { z, w: 600, a: "right" }); });
   const yt = y0 + L.length * h; g.fillStyle = TINTA; g.fillRect(M, yt, D - M, 3); t("Total con impuestos", M, yt + 38, { z: 27, w: 700 }); t(eur(d.nuevo.tot), D, yt + 39, { z: 34, w: 700, f: G, c: TEXTO, a: "right" });
+  if (d.para) { t("Lo que pagas hoy", M, yt + 76, { z: 23, c: SUAVE }); t(eur(d.total), D, yt + 76, { z: 24, w: 600, c: SUAVE, a: "right" }); t("Ahorras en esta factura", M, yt + 112, { z: 25, w: 700 }); t(eur(d.total - d.nuevo.tot), D, yt + 113, { z: 30, w: 700, f: G, c: TEXTO, a: "right" }); }
 
   t("Qué mueve tu factura", M, 1466, { z: 32, w: 700, f: G });
   const ws = (D - M - 40) / 3; [...c.centimo.map(x => [x.t, `${ent(x.v)} €`, "menos al año", HONDO]), [c.peso.t, c.peso.v, c.peso.s, SOL]].forEach(([a, b, s, col], i) => { const x = M + i * (ws + 20), os = col === HONDO; caja(x, 1490, ws, 134, 18, col); t(a, x + 22, 1525, { z: 20, w: 600, c: os ? "#b9dccb" : TINTA, max: ws - 40 }); t(b, x + 22, 1575, { z: 44, w: 700, f: G, c: os ? VIVO : TINTA, max: ws - 40 }); t(s, x + 22, 1605, { z: 19, c: os ? "#fff" : TINTA, max: ws - 40 }); });
-  pie(P, d, c.letra);
+  pie(P, d, d.para ? d.letra : c.letra, d.para ? 4 : 3);
   return P.c;
 }
 
