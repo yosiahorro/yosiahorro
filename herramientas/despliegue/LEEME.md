@@ -15,7 +15,7 @@ El servidor publicado lleva un cambio hecho a mano sobre el código empaquetado 
 
 ## Subir un servidor nuevo
 
-El código empaquetado no cabe en una llamada del conector. Se sube como archivo de un Worker temporal (`carga-temporal`), que lo copia a R2 (`despliegue/w.js`) al visitar una ruta secreta de yosiahorro.com. Después el conector lo lee, comprueba su huella y publica `yosiahorro`. Al acabar se borran la ruta, el Worker temporal y el archivo. Publicar siempre con `keep_bindings: ["secret_text"]` para no perder los secretos. Antes, aplicar en D1 las migraciones nuevas.
+Empaquetar con esbuild 0.28.2, `--bundle --minify --format=esm --platform=browser`, desde la carpeta del repositorio. Antes de publicar, comprobar que el paquete de la carpeta compartida tiene la misma huella que lo publicado: si no, alguien ha publicado algo más. El código empaquetado no cabe en una llamada del conector. Se sube como archivo de un Worker temporal (`carga-temporal`), que lo copia a R2 (`despliegue/w.js`) al visitar una ruta secreta de yosiahorro.com. Después el conector lo lee, comprueba su huella y publica `yosiahorro`. Al acabar se borran la ruta, el Worker temporal y el archivo. Publicar siempre con `keep_bindings: ["secret_text"]` para no perder los secretos. Antes, aplicar en D1 las migraciones nuevas.
 
 ## Seguimiento de clientes
 
