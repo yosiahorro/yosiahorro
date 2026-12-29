@@ -82,13 +82,13 @@ export async function enviaInterno(env, para, m) {
 }
 
 // Una factura con su PDF. La manda el titular a mano desde el panel, así que no depende de MODO ni de ENVIO_CLIENTES.
-// Se envía copia al propio remitente para que quede en su buzón. Un error sin "estado", o de 500 en adelante, deja la duda de si salió.
+// Se envía copia al propio remitente para que quede en su buzón. El logo es un PNG de la web, porque el correo no admite SVG; si el lector no carga imágenes, se lee el nombre. Un error sin "estado", o de 500 en adelante, deja la duda de si salió.
 export const FACTURACION = "facturacion@yosiahorro.com";
 export const puedeFacturar = brevoListo;
 export async function enviaFactura(env, { nombre, para, asunto, texto, pdf, archivo }) {
   const de = { email: FACTURACION, name: nombre };
   await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], ...para.toLowerCase() !== FACTURACION && { bcc: [{ email: FACTURACION }] }, replyTo: de, subject: asunto, textContent: texto,
-    htmlContent: `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"></head><body style="margin:0;padding:20px;color:#052a1b;font:16px/1.5 Helvetica,Arial,sans-serif">${esc(texto).replace(/\n/g, "<br>")}</body></html>`, attachment: [{ content: pdf, name: archivo }] });
+    htmlContent: `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body style="margin:0;background:#ffffff;color:#052a1b;font:16px/1.5 Helvetica,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px"><tr><td bgcolor="#1fe082" style="background:#1fe082;padding:20px 24px"><img src="${env.WEB}/logo-correo.png" width="196" height="40" alt="YoSíAhorro" style="display:block;border:0;color:#052a1b;font:bold 24px/40px Helvetica,Arial,sans-serif"></td></tr><tr><td style="padding:24px">${esc(texto).replace(/\n/g, "<br>")}</td></tr></table></body></html>`, attachment: [{ content: pdf, name: archivo }] });
 }
 
 // Quien se da de baja con el botón de su correo queda apuntado en Brevo, no aquí. Se recoge una vez al día.

@@ -127,5 +127,6 @@ export async function estudio(req, env, url, p, y) {
   if (p.length > 1 || req.method !== "GET") return json({ error: "No existe." }, 404);
   const r = await env.ASSETS.fetch(`${url.origin}/panel/${p[0]}`), h = new Headers(r.headers);
   for (const k in cab) h.set(k, cab[k]);
+  if (p[0] === "avisador.js") h.set("service-worker-allowed", "/panel");
   return new Response(r.body, { status: r.status, headers: h });
 }

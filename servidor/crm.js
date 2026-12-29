@@ -4,6 +4,7 @@
 // Cada tarifa de la web va con su equivalente exacto en el catálogo del CRM. Las que no están ahí no se envían.
 import { slug } from "./calculo.js";
 import { hoyES } from "./correo.js";
+import { marcaSolicitud } from "./analisis.js";
 import { esc, fecha } from "./pagina.js";
 import { enTexto } from "./tarifa.js";
 
@@ -20,7 +21,7 @@ export const configura = async env => encendido(env) ? await ajuste(env, "crm") 
 
 export const idTarifa = t => [t.ambito, t.energia, t.peaje || "", slug(t.datos)].join("|"); // igual que idDe() en web/app.js
 export const ofertas = async env => Object.keys((await configura(env))?.tarifas ?? {});
-export const vaAlCrm = async (env, tarifa) => !!tarifa && (await ofertas(env)).includes(idTarifa(tarifa));
+export const vaAlCrm = async (env, tarifa) => !!tarifa && !tarifa.mano && (await ofertas(env)).includes(idTarifa(tarifa));
 
 // En 2.0TD el formulario pregunta si se pasa de 10 kW. Igual que conPot() en web/app.js
 export const pidePotencia = t => t.energia === "luz" && ["", "2.0TD"].includes(t.peaje || "");
@@ -70,7 +71,7 @@ export function contratoDe(s, cfg) {
       ...(d.tarifa.energia === "gas" ? { product: "gas" } : {}), cups: x.cups, street_name: x.calle, street_number: x.numero, ...(x.piso ? { floor: x.piso } : {}),
       postal_code: x.cp, city: x.municipio, province_code: x.cp.slice(0, 2), ...(eq.access || d.tarifa.peaje ? { access_tariff: eq.access || d.tarifa.peaje } : {}),
     },
-    contract: { retailer: eq.retailer, tariff: x.potencia === "mas10" && eq.mas10 || eq.tariff, iban: d.iban, iban_holder_name: nombre, notes: `Precios que vio el cliente en la web:\n${enTexto({ ...d.tarifa, anual: undefined })}`.slice(0, 4000) },
+    contract: { retailer: eq.retailer, tariff: x.potencia === "mas10" && eq.mas10 || eq.tariff, iban: d.iban, iban_holder_name: nombre, notes: `Precios que vio el cliente:\n${enTexto({ ...d.tarifa, anual: undefined })}`.slice(0, 4000) },
   };
 }
 
@@ -133,6 +134,8 @@ export async function envia(env, id) {
     const { van, fuera } = await documentos(env, results);
     contrato.documents = van;
     const malos = await creaSinMalos(env, cfg, contrato, ensayo), cuantos = n => n === 1 ? "1 documento" : `${n} documentos`;
+    // Pedido desde un estudio: ya está enviado a firma, y el estudio también
+    if (JSON.parse(s.datos).copia) await marcaSolicitud(env, id, "firma").catch(e => console.error("análisis", e.message));
     return await queda("enviado", [ensayo && "Ensayo: el CRM lo da por bueno y no ha guardado nada.", malos && `El CRM no puede leer ${cuantos(malos)}: pídeselo al cliente y mándalo tú.`, fuera && `No ha cabido todo. Falta por mandar: ${cuantos(fuera)}.`].filter(Boolean).join(" "));
   } catch (e) {
     if (e instanceof FalloCrm) return queda(e.tipo === "rechazo" ? "rechazado" : "revisar", e.message);

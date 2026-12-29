@@ -6,3 +6,5 @@
   X-Robots-Tag: noindex
 /legal/*
   X-Robots-Tag: noindex
+/app/panel.webmanifest
+  Content-Type: application/manifest+json

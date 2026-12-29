@@ -1,9 +1,11 @@
 // Servidor de YoSíAhorro: recibe solicitudes, guarda los documentos en privado, avisa por correo y muestra el panel.
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { paginaMarcador } from "./marcador.js";
 import { actualizaMercado, datosMercado } from "./mercado.js";
+import { notificaciones, notificaNueva } from "./notifica.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, conservaSolicitud, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
-import { anotaSolicitud, botones, caducaAnalisis, etResultado, marcaNavegador, mide, panelAnalisis, RESULTADO, resultadoDe, suelta, viaDe } from "./analisis.js";
+import { anotaSolicitud, botones, caducaAnalisis, enlazaEstudio, etResultado, marcaNavegador, mide, panelAnalisis, RESULTADO, resultadoDe, suelta, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
 import { cajaPase, conMenu, deQuien, filtroDe, identifica, opcionesDe, panelEquipo, suyo } from "./equipo.js";
 import { cabecera, contiene, filtros, hoja, palabras, pie, uno, vuelta } from "./lista.js";
@@ -12,11 +14,13 @@ import { informe } from "./informe.js";
 import { inicio } from "./inicio.js";
 import { cpValido, lugarDe } from "./lugar.js";
 import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
+import { paginaApp } from "./app.js";
 import { cifras, esc, et, fecha, fila as filaDe, hace, llama, pagina, vacio } from "./pagina.js";
-import { buscaTarifa, enHtml, enTexto, titulo } from "./tarifa.js";
+import { buscaTarifa, enHtml, tarifaDeEstudio, enTexto, titulo } from "./tarifa.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
 const VERSION_TEXTO_CRM = "2026-12-28, con empresa colaboradora"; // El de las ofertas que van al CRM
+const VERSION_TEXTO_PANEL = "2026-12-27, con CUPS y dirección"; // El de un contrato pedido desde un estudio que no va al CRM
 const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
 const CAMPOS = { contrato: ["dni-delante", "dni-detras", "factura"], negocio: ["factura"], llamada: [] };
 const NEGOCIOS = ["Bar o restaurante", "Tienda", "Oficina", "Taller", "Industria", "Comunidad", "Sin indicar"];
@@ -117,6 +121,32 @@ function valida(e) {
   return d;
 }
 
+// Un contrato pedido desde un estudio del panel, con el cliente delante. Solo se crea la solicitud: los documentos entran después por /api, como los de la web
+async function contrata(req, env, url, p, y) {
+  if (p.length === 2 && req.method === "GET") {
+    const s = await env.DB.prepare(`SELECT id FROM solicitudes WHERE id = ? AND ${suyo(y, "canal")}`).bind(p[1], y.v).first(), e = s && await envioDe(env, s.id); if (!e) return json({ ya: false });
+    return json({ ya: !["pendiente", "enviando"].includes(e.estado), bien: e.estado === "enviado", texto: `${textoEnvio(e)}. ${e.motivo}`.trim() });
+  }
+  if (p.length !== 1 || req.method !== "POST") throw new Fallo(404, "No existe.");
+  if (!abierto(env)) throw new Fallo(503, "Los contratos están cerrados ahora mismo.");
+  if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande.");
+  const e = await req.json().catch(() => null), d = valida(e && { ...e, tipo: "contrato", elegida: e.tarifa, avisos: undefined }); delete d.avisos; delete d.comparativa;
+  if (!d.firma) throw new Fallo(400, "Falta la firma del cliente.");
+  const c = await env.DB.prepare(`SELECT id, canal, json_extract(datos, '$.campos.solicitud') sol FROM comparativas WHERE id = ? AND ${suyo(y, "canal")}`).bind(String(e.estudio), y.v).first();
+  if (!c) throw new Fallo(404, "Este estudio ya no está. Vuelve a guardarlo.");
+  // Un contrato por estudio, salvo que el CRM rechazara el anterior
+  const ya = c.sol && await env.DB.prepare("SELECT s.id, s.tipo, s.datos, e.estado FROM solicitudes s LEFT JOIN envios e ON e.solicitud = s.id WHERE s.id = ? AND s.estado <> 'incompleta' AND s.canal IS ?").bind(c.sol, c.canal).first();
+  if (ya?.tipo === "contrato" && ya.estado !== "rechazado") return json({ error: "Este cliente ya tiene un contrato pedido.", ir: `/panel/${ya.id}` }, 409);
+  const t = d.tarifa = await tarifaDeEstudio(env, url.origin, e.tarifa, e.anual), crm = await vaAlCrm(env, t);
+  // La autorización que ha firmado dice si sus datos van a la empresa colaboradora: si no coincide, tiene que firmar la otra
+  if (!t || crm !== (e.auto === true)) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
+  if (t.ambito === "negocio") d.titular = titularValido(e.titular);
+  Object.assign(d, paraCrm({ ...e, suministro: { ...e.direccion, potencia: e.potencia } }, d.titular, t), { oferta: titulo(t), texto: crm ? VERSION_TEXTO_CRM : VERSION_TEXTO_PANEL, copia: c.id, estudio: (await resultadoDe(env, c.id))?.id, via: ya ? JSON.parse(ya.datos).via : { origen: "panel" } });
+  const id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos, canal) VALUES (?, 'contrato', ?, ?, ?, ?, ?)").bind(id, env.MODO, Date.now(), await huella(token), JSON.stringify(d), c.canal).run();
+  return json({ id, token }, 201);
+}
+
 // Contratos y llamadas: la tarifa elegida tiene que seguir publicada y con los mismos precios. En un estudio basta con anotarla si existe.
 async function conTarifa(env, origen, e, d) {
   if (!e.elegida) return;
@@ -134,7 +164,7 @@ async function borra(env, id) {
 // El aviso no lleva nombre, teléfono, DNI ni cuenta: solo dice que hay algo nuevo y dónde verlo
 async function avisa(env, s) {
   if (!env.AVISO_DESDE || !env.CORREO) return false;
-  const que = { contrato: "Quieren un contrato", llamada: "Piden una llamada", negocio: "Un negocio pide un estudio" }[s.tipo];
+  const que = s.tipo === "contrato" && JSON.parse(s.datos).copia ? "Contrato firmado desde un estudio" : { contrato: "Quieren un contrato", llamada: "Piden una llamada", negocio: "Un negocio pide un estudio" }[s.tipo];
   const d = JSON.parse(s.datos), crm = await envioDe(env, s.id);
   try {
     await env.CORREO.send({ from: env.AVISO_DESDE, to: env.AVISO_PARA, subject: `${s.modo === "prueba" ? "[Prueba] " : ""}${que} en YoSíAhorro`,
@@ -209,9 +239,11 @@ async function api(req, env, ctx, url) {
     if (s.tipo === "negocio" && JSON.parse(s.datos).oferta === "Estudio con factura" && !hay.length) throw new Fallo(400, "Falta la factura.");
     await env.DB.prepare("UPDATE solicitudes SET estado = 'nueva', token = '' WHERE id = ?").bind(s.id).run();
     if (seguimiento(env)) await entra(env, url.origin, s);
+    if (JSON.parse(s.datos).copia) await enlazaEstudio(env, s).catch(x => console.error("análisis", x.message));
     // El aviso sale después del envío para poder decir cómo ha ido
     if (s.tipo === "contrato" && await vaAlCrm(env, JSON.parse(s.datos).tarifa)) { await encola(env, s.id); ctx.waitUntil(envia(env, s.id).catch(x => console.error("crm", x.message)).then(() => avisa(env, s))); }
     else ctx.waitUntil(avisa(env, s));
+    ctx.waitUntil(notificaNueva(env, s).catch(x => console.error("notificación", x.message)));
     ctx.waitUntil(anotaSolicitud(env, s).catch(x => console.error("análisis", x.message))); // si falla, la solicitud ya está guardada
     return json({ ok: true });
   }
@@ -260,7 +292,11 @@ export async function panel(req, env, url, y) {
   if (p[0] === "analisis") return panelAnalisis(req, env, url, p.slice(1), y);
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1), y);
   if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return !y.jefe ? pagina("No existe", "<h1>No existe</h1>", 404) : facturas(req, env, url, p);
-  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
+  if (p[0] === "app" && p.length === 1) return paginaApp();
+  if (p[0] === "notificaciones" && p.length === 1) return notificaciones(req, env, url, y);
+  if (p[0] === "contratar") return contrata(req, env, url, p, y);
+  if (p[0] === "marcador" && p.length === 1) return paginaMarcador(env, y, url);
+  if (["app.js", "avisador.js", "contratar.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) return inicio(env, y);
   if (p[0] === "solicitudes" && p.length === 1) {
     const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "s.canal"), f = { ver: uno(v("ver"), ["nueva", "hecha"]), q: v("q").trim().slice(0, 100), tipo: uno(v("tipo"), Object.keys(TIPO)), r: uno(v("r"), Object.keys(RESULTADO)), de: de.de, orden: uno(v("orden"), ["antes"]), crm: y.jefe ? uno(v("crm"), ["mal"]) : "" };
@@ -293,7 +329,7 @@ export async function panel(req, env, url, y) {
   // Para empezar su estudio sin volver a escribir lo que ya dejó
   if (p[1] === "para-estudio") {
     const d = JSON.parse(s.datos), t = d.tarifa, n = s.tipo === "negocio" || t?.ambito === "negocio";
-    return json({ id: s.id, nombre: d.titular?.nombre || d.nombre || "", s: n ? "negocio" : "hogar", k: (t?.energia || d.avisos?.energia) === "gas" ? "gas" : "luz", peaje: t?.peaje || "", tarifa: t ? { compania: t.datos.compania, tarifa: t.datos.tarifa } : null, consumo: d.avisos?.consumo || null });
+    return json({ id: s.id, nombre: d.titular?.nombre || d.nombre || "", s: n ? "negocio" : "hogar", k: (t?.energia || d.avisos?.energia) === "gas" ? "gas" : "luz", peaje: t?.peaje || "", tarifa: t ? { compania: t.datos.compania, tarifa: t.datos.tarifa } : null, consumo: d.avisos?.consumo || null, contacto: { ...d.titular?.nombre || d.nombre ? { nombre: d.titular?.nombre || d.nombre } : {}, correo: d.correo || "", telefono: /^[67]/.test(d.telefono) ? d.telefono : "", cp: d.suministro?.cp || d.cp || "" } });
   }
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   let r = await resultadoDe(env, s.id); if (!r) { await anotaSolicitud(env, s); r = await resultadoDe(env, s.id); }
@@ -329,7 +365,7 @@ export default {
       if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
       const correo = await quien(req, env), y = correo && await identifica(req, env, correo);
       if (!y) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
-      return marcaNavegador(await conMenu(await panel(req, env, url, y), y, url));
+      return marcaNavegador(await conMenu(await panel(req, env, url, y), y, url, req));
     } catch (e) {
       if (e instanceof Fallo) return json({ error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}) }, e.estado);
       console.error("error", url.pathname.split("/")[1], e.message);
