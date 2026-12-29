@@ -1,6 +1,8 @@
 // Servidor de YoSíAhorro: recibe solicitudes, guarda los documentos en privado, avisa por correo y muestra el panel.
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { paginaMarcador } from "./marcador.js";
 import { actualizaMercado, datosMercado } from "./mercado.js";
+import { notificaciones, notificaNueva } from "./notifica.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
 import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { anotaSolicitud, botones, caducaAnalisis, etResultado, marcaNavegador, mide, panelAnalisis, RESULTADO, resultadoDe, suelta, viaDe } from "./analisis.js";
@@ -213,6 +215,7 @@ async function api(req, env, ctx, url) {
     // El aviso sale después del envío para poder decir cómo ha ido
     if (s.tipo === "contrato" && await vaAlCrm(env, JSON.parse(s.datos).tarifa)) { await encola(env, s.id); ctx.waitUntil(envia(env, s.id).catch(x => console.error("crm", x.message)).then(() => avisa(env, s))); }
     else ctx.waitUntil(avisa(env, s));
+    ctx.waitUntil(notificaNueva(env, s).catch(x => console.error("notificación", x.message)));
     ctx.waitUntil(anotaSolicitud(env, s).catch(x => console.error("análisis", x.message))); // si falla, la solicitud ya está guardada
     return json({ ok: true });
   }
@@ -262,7 +265,9 @@ export async function panel(req, env, url, y) {
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1), y);
   if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return !y.jefe ? pagina("No existe", "<h1>No existe</h1>", 404) : facturas(req, env, url, p);
   if (p[0] === "app" && p.length === 1) return paginaApp();
-  if (["app.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
+  if (p[0] === "notificaciones" && p.length === 1) return notificaciones(req, env, url, y);
+  if (p[0] === "marcador" && p.length === 1) return paginaMarcador(env, y, url);
+  if (["app.js", "avisador.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) return inicio(env, y);
   if (p[0] === "solicitudes" && p.length === 1) {
     const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "s.canal"), f = { ver: uno(v("ver"), ["nueva", "hecha"]), q: v("q").trim().slice(0, 100), tipo: uno(v("tipo"), Object.keys(TIPO)), r: uno(v("r"), Object.keys(RESULTADO)), de: de.de, orden: uno(v("orden"), ["antes"]), crm: y.jefe ? uno(v("crm"), ["mal"]) : "" };

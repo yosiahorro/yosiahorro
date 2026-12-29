@@ -97,10 +97,14 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 ## App del panel
 El panel se instala desde el navegador, sin tiendas. `servidor/app.js` añade a cada página el manifiesto, el icono, el botón "Descargar la app" del menú y la página `/panel/app` con los pasos. `web/panel/app.js` es lo que se ejecuta en el navegador.
 
-- No hay service worker ni copias en el aparato: la app abre siempre lo publicado, y publicar no cambia. Solo se apunta en el navegador si ya se ha instalado (`ys-app`).
+- No hay copias en el aparato: la app abre siempre lo publicado, y publicar no cambia. El único service worker, `web/panel/avisador.js`, solo enseña notificaciones; no debe llevar `fetch` ni guardar páginas. Solo se apunta en el navegador si ya se ha instalado (`ys-app`).
 - El manifiesto y los iconos están en `web/app/`, que es público, porque algunos móviles los piden sin identificarse.
 - En iPhone, descargar un archivo deja la app sin salida (fallo 290847 de WebKit). Por eso los archivos pasan por `window.guardaEnIphone`, que abre el menú Compartir. Una descarga nueva en el panel tiene que usarlo.
 - Las páginas de `pagina()` solo admiten el programa `/panel/app.js`: lo permite `politica()`.
 - En móvil y tablet, la app instalada carga además `web/app/movil.css` (condición `MOVIL`, en `servidor/app.js`): barra abajo o a la izquierda, tarjetas y animaciones. Solo es estilo sobre las mismas páginas; el navegador y el ordenador no la cargan. Un color o un tamaño de la app se cambia ahí. Se respeta "reducir movimiento".
 - La cookie `ys-abierta` (solo `/panel`, media hora) evita que la portada del cerdito salga en cada página.
+- Notificaciones (`servidor/notifica.js`, migración 0012, tabla `aparatos`): cada persona las activa en cada aparato con el botón de Inicio. Una solicitud nueva avisa a `JEFE`; al pasarla, a quien la recibe y a quien está por encima y no la veía. Nunca llevan datos del cliente. A quién pertenece un aparato se decide al enviar, por el correo: en pausa o quitado no recibe. Con `MODO` en prueba solo llegan a `JEFE`.
+- La clave que firma las notificaciones la crea el servidor la primera vez y queda en `ajustes` (`notificaciones:clave`). No borrarla: habría que activarlas otra vez en todos los aparatos.
+- Marcador del mes: `servidor/marcador.js`, en Inicio y en `/panel/marcador`. Cuenta los `contratado` por la fecha en que se marcaron. `resultados.doble = 1` es una solicitud cuyo contrato ya cuenta su estudio.
+- Aplicar la migración 0012 ANTES de publicar: sin ella no abren Inicio ni Equipo. Solo añade una tabla, una columna y dos índices: la versión anterior del servidor funciona igual con ella.
 - "Enseñar al cliente" es `web/panel/ensena.js`: el mismo ahorro que el estudio, sin los avisos internos de la tarifa.

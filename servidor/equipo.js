@@ -2,12 +2,13 @@
 // Los permisos se comprueban siempre aquí, en el servidor. Cada uno ve lo suyo y lo de quien depende de él.
 import { enviaInterno } from "./correo.js";
 import { abre, BAJA, conApp, politica } from "./app.js";
+import { notificaPase } from "./notifica.js";
 import { cifras, esc, et, fecha, pagina, vacio } from "./pagina.js";
 
 const GALLETA = "ys-como", CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const vuelve = (u, cab = {}) => new Response(null, { status: 303, headers: { location: u, ...cab } });
 const no = (t = "No existe", estado = 404) => pagina(t, `<h1>${t}</h1><p><a href="/panel">Volver</a></p>`, estado);
-const jefes = env => String(env.JEFE || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
+export const jefes = env => String(env.JEFE || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
 const limpio = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 
 async function arbol(env) {
@@ -25,11 +26,13 @@ export async function identifica(req, env, correo) {
   const como = jefe && new RegExp(`(?:^|;\\s*)${GALLETA}=([a-f0-9-]{36})`).exec(req.headers.get("cookie") || "")?.[1];
   // Quien lleva la web puede ver el panel como lo ve otro, con los permisos de ese otro
   const m = como ? a.todos.get(como) : jefe ? null : [...a.todos.values()].find(x => x.correo === c);
-  if (jefe && !m) return { ...a, jefe: true, id: null, nombre: "Tú", ids: [...a.todos.keys()], v: "*" };
+  if (jefe && !m) return { ...a, correo: c, jefe: true, id: null, nombre: "Tú", ids: [...a.todos.keys()], v: "*" };
   if (!m || (!jefe && !a.activo(m.id))) return null;
   const ids = [m.id, ...a.bajo(m.id)];
-  return { ...a, jefe: false, id: m.id, nombre: m.nombre, como: jefe, ids, v: JSON.stringify(ids) };
+  return { ...a, correo: c, jefe: false, id: m.id, nombre: m.nombre, como: jefe, ids, v: JSON.stringify(ids) };
 }
+// Quién ve lo que lleva alguien: él y los que están por encima. Sin quien lleva la web, que lo ve todo
+export const cadenaDe = (y, id) => id ? (y.cadena(id) || []).map(m => m.id) : [];
 // Condición para las consultas. Lleva siempre un solo dato: y.v
 export const suyo = (y, columna) => y.jefe ? "? = '*'" : `${columna} IN (SELECT value FROM json_each(?))`;
 // Filtro «De quién»: una persona con todo lo de su gente, o solo lo propio. Va siempre además de suyo(), nunca en su lugar. Lleva un solo dato
@@ -76,6 +79,7 @@ async function pasa(req, env, y) {
     env.DB.prepare("UPDATE resultados SET canal = ? WHERE ref = ? AND clase <> 'estudio'").bind(a, sol),
   ]);
   if (a && a !== y.id) await avisa(env, y.todos.get(a), tipo, x, ir).catch(e => console.error("aviso de pase", e.message));
+  await notificaPase(env, y, tipo, x, a, ir).catch(e => console.error("notificación", e.message));
   return vuelve(ir);
 }
 // Sin datos de la persona. En pruebas, o si es inventado, no sale nada hacia fuera: llega a quien lleva la web
@@ -113,7 +117,7 @@ export async function panelEquipo(req, env, url, p, y) {
   const ocupado = async (d, id) => jefes(env).includes(d.correo) || !!await env.DB.prepare("SELECT 1 FROM miembros WHERE correo = ? AND id <> ?").bind(d.correo, id).first();
 
   if (!p.length) {
-    const { results } = await env.DB.prepare(`SELECT canal, sum(sin) sin, sum(firma) firma, sum(si) si FROM (SELECT canal, 1 sin, 0 firma, 0 si FROM solicitudes WHERE estado = 'nueva' UNION ALL SELECT canal, 0, resultado = 'firma', resultado = 'contratado' FROM resultados WHERE resultado IN ('firma', 'contratado') GROUP BY canal, grupo) WHERE ${suyo(y, "canal")} GROUP BY canal`).bind(y.v).all();
+    const { results } = await env.DB.prepare(`SELECT canal, sum(sin) sin, sum(firma) firma, sum(si) si FROM (SELECT canal, 1 sin, 0 firma, 0 si FROM solicitudes WHERE estado = 'nueva' UNION ALL SELECT canal, 0, resultado = 'firma', resultado = 'contratado' FROM resultados WHERE resultado IN ('firma', 'contratado') AND doble = 0 GROUP BY canal, grupo) WHERE ${suyo(y, "canal")} GROUP BY canal`).bind(y.v).all();
     const de = new Map(results.map(r => [r.canal, r])), todos = orden(y, y.id), l = todos.filter(x => x.m.estado !== "pedido"), pide = todos.filter(x => x.m.estado === "pedido"), hay = [...y.todos.values()].some(m => m.inventado), total = k => results.reduce((s, r) => s + r[k], 0);
     const b = (m, que, t, c = "") => `<form method="post" action="/panel/equipo/${m.id}/${que}"><button class="${c}">${t}</button></form>`, inv = m => m.inventado ? ` ${et("Inventado", "gr")}` : "";
     // Las cifras de cada uno son solo suyas. El enlace enseña lo suyo y lo de su gente
@@ -162,11 +166,12 @@ export async function panelEquipo(req, env, url, p, y) {
   if (d.error) return mal(d.error);
   if (await ocupado(d, m.id)) return mal("Ese correo ya está en el equipo.");
   await env.DB.prepare("UPDATE miembros SET padre = ?, nombre = ?, correo = ?, zona = ? WHERE id = ?").bind(d.padre, d.nombre, d.correo, d.zona, m.id).run();
+  if (d.correo !== m.correo) await env.DB.prepare("DELETE FROM aparatos WHERE correo = ?").bind(m.correo).run(); // puede ser ya otra persona
   return vuelve("/panel/equipo");
 }
 // Lo que tenía pasa a quien está por encima
 const quita = (env, m) => [...["solicitudes", "clientes", "comparativas", "resultados"].map(t => env.DB.prepare(`UPDATE ${t} SET canal = (SELECT padre FROM miembros WHERE id = ?1) WHERE canal = ?1`).bind(m.id)),
-  env.DB.prepare("UPDATE miembros SET padre = (SELECT padre FROM miembros WHERE id = ?1) WHERE padre = ?1").bind(m.id), env.DB.prepare("DELETE FROM ajustes WHERE instr(clave, 'oferta@' || ?1 || ':') = 1 OR clave = 'firma:' || ?1").bind(m.id), env.DB.prepare("DELETE FROM miembros WHERE id = ?").bind(m.id)];
+  env.DB.prepare("UPDATE miembros SET padre = (SELECT padre FROM miembros WHERE id = ?1) WHERE padre = ?1").bind(m.id), env.DB.prepare("DELETE FROM aparatos WHERE correo = (SELECT correo FROM miembros WHERE id = ?)").bind(m.id), env.DB.prepare("DELETE FROM ajustes WHERE instr(clave, 'oferta@' || ?1 || ':') = 1 OR clave = 'firma:' || ?1").bind(m.id), env.DB.prepare("DELETE FROM miembros WHERE id = ?").bind(m.id)];
 
 // ---------- Equipo y solicitudes inventados, para probar ----------
 async function inventa(env, y) {
@@ -190,7 +195,7 @@ async function quitaInventado(env, y) {
 export async function conMenu(r, y, url, req) {
   if (!(r.headers.get("content-type") || "").startsWith("text/html")) return r;
   const l = [["/panel", "Inicio"], ["/panel/solicitudes", "Solicitudes"], ["/panel/clientes", "Clientes"], ["/panel/avisos", "Avisos"], ["/panel/estudio", "Estudios"], ...y.jefe ? [["/panel/facturas", "Facturas"], ["/panel/analisis", "Análisis"]] : [], ["/panel/equipo", "Equipo"]];
-  const x = url.pathname.split("/")[2], dentro = !x || x === "app" ? "" : l.find(([u]) => u === `/panel/${x}`)?.[0] || "/panel/solicitudes"; // una solicitud está en /panel/<id>
+  const x = url.pathname.split("/")[2], dentro = !x || x === "app" ? "" : x === "marcador" ? "/panel" : l.find(([u]) => u === `/panel/${x}`)?.[0] || "/panel/solicitudes"; // una solicitud está en /panel/<id>
   const nav = `<nav>${l.map(([u, t]) => `<a href="${u}"${url.pathname === u ? ' aria-current="page"' : u === dentro ? ' aria-current="true"' : ""}>${t}</a>`).join("")}${BAJA}</nav>`;
   const banda = y.como ? `<div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:#052a1b;color:#fff;padding:10px max(4vw,16px);font:600 16px Figtree,sans-serif"><span>Estás viendo el panel de ${esc(y.nombre)}. Lo que hagas aquí cuenta de verdad.</span><form method="post" action="/panel/equipo/salir" style="margin:0"><button style="min-height:40px;padding:6px 14px;background:#fff;color:#06402a">Volver al mío</button></form></div>` : "";
   const h = new Headers(r.headers); h.delete("content-length"); h.delete("etag");

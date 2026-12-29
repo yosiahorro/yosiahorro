@@ -89,6 +89,8 @@ async function marca(env, r, valor) {
   const sol = await env.DB.prepare("SELECT s.id, x.resultado, r.resultado antes FROM comparativas c JOIN resultados r ON r.ref = c.id JOIN solicitudes s ON s.id = json_extract(c.datos, '$.campos.solicitud') AND (s.canal IS c.canal OR c.canal IS NULL) JOIN resultados x ON x.ref = s.id WHERE c.id = ?").bind(r.ref || "").first();
   const cliente = v => v === "firma" || v === "contratado";
   if (sol && (cliente(valor) ? ["pendiente", "firma"].includes(sol.resultado) : cliente(sol.antes) && sol.resultado === sol.antes)) await marcaSolicitud(env, sol.id, valor);
+  // El contrato de los dos es uno solo: cuenta el del estudio
+  if (sol) await env.DB.prepare("UPDATE resultados SET doble = ? WHERE ref = ?").bind(valor === "contratado" ? 1 : 0, sol.id).run();
   await env.DB.batch([
     // Si un cliente tenía varios estudios, contratar uno cierra los demás, y solo uno puede estar en firma
     valor === "firma" ? env.DB.prepare("UPDATE resultados SET resultado = CASE id WHEN ?1 THEN 'firma' ELSE 'pendiente' END, cerrado = CASE id WHEN ?1 THEN ?2 END WHERE grupo = ?3").bind(r.id, cerrado, r.grupo)

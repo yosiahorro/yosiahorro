@@ -1,4 +1,4 @@
-// El panel como app instalable. No hay service worker ni se guarda nada en el aparato: la app abre siempre lo último publicado.
+// El panel como app instalable. No se guarda nada en el aparato: la app abre siempre lo último publicado. avisador.js solo enseña las notificaciones.
 const esIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const esApp = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const el = (t, p = {}, ...h) => { const e = Object.assign(document.createElement(t), p); e.append(...h); return e; };
@@ -61,6 +61,42 @@ if (esApp) {
   // ---------- Conexión ----------
   const sin = () => avisa("conexion", "Sin conexión. Lo que ya está en pantalla sigue aquí, pero no se puede guardar.");
   addEventListener("offline", sin); addEventListener("online", () => quita("conexion")); if (!navigator.onLine) sin();
+}
+
+// ---------- Notificaciones ----------
+// Se ofrecen en Inicio con un botón y nunca se piden solas. Se activan en cada aparato por separado
+const noti = document.getElementById("noti");
+if (noti) {
+  const YANO = "ys-noti-no", yaNo = v => { try { return v === undefined ? localStorage.getItem(YANO) : v ? localStorage.setItem(YANO, "1") : localStorage.removeItem(YANO); } catch { } };
+  const pinta = (poco, ...h) => { noti.classList.toggle("po", poco); noti.replaceChildren(...h); noti.hidden = false; }, dice = t => pinta(true, el("span", { textContent: t }));
+  const pide = async (method, d) => { const r = await fetch("/panel/notificaciones", { method, redirect: "manual", ...d ? { headers: { "content-type": "application/json" }, body: JSON.stringify(d) } : {} }), x = await r.json().catch(() => ({})); if (!r.ok) throw new Error(x.error || "No se ha podido. Recarga la página e inténtalo otra vez."); return x; };
+  const b = (t, f, c = "") => { const x = boton(t, f); x.className = c; return x; };
+  const ofrece = () => { yaNo() ? pinta(true, el("span", { textContent: "Sin notificaciones en este aparato." }), b("Activar", activa)) : pinta(false, el("p", {}, el("b", { textContent: "Entérate al momento" }), "Este aparato te avisará cuando te llegue una solicitud. Sin nombres ni datos."), el("div", {}, b("Activar notificaciones", activa), b("Ahora no", () => { yaNo(true); ofrece(); }, "g"))); };
+  const activo = () => pinta(true, el("span", { textContent: "Notificaciones activadas en este aparato." }), b("Quitar", quitaNoti));
+  const bloqueado = () => dice("Este aparato tiene bloqueadas las notificaciones del panel. Para recibirlas, permítelas en los ajustes de la app o del navegador.");
+  async function activa() {
+    const p = await Notification.requestPermission(); // lo primero: el iPhone solo deja pedirlo justo al pulsar
+    if (p === "denied") return bloqueado(); if (p !== "granted") return;
+    pinta(true, el("span", { textContent: "Activando…" }));
+    try {
+      const { clave } = await pide("GET"), r = await navigator.serviceWorker.register("/panel/avisador.js", { scope: "/panel" });
+      if (!r.active) await new Promise((bien, mal) => { const s = r.installing || r.waiting; s.addEventListener("statechange", () => s.state === "activated" ? bien() : s.state === "redundant" && mal(new Error("No se ha podido activar en este navegador."))); });
+      const o = { userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(clave.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt()) };
+      const s = await r.pushManager.subscribe(o).catch(async () => { await (await r.pushManager.getSubscription())?.unsubscribe(); return r.pushManager.subscribe(o); }), { keys } = s.toJSON();
+      await pide("POST", { punto: s.endpoint, clave: keys.p256dh, secreto: keys.auth }); yaNo(false); activo();
+    } catch (x) { yaNo(false); ofrece(); noti.querySelector("p").append(el("span", { textContent: ` ${x.name === "Error" ? x.message : "Este navegador no ha dejado activarlas."}`, role: "alert", style: "display:block;color:#ffe27a;font-weight:600" })); }
+  }
+  async function quitaNoti() {
+    const s = await (await navigator.serviceWorker.getRegistration("/panel"))?.pushManager.getSubscription();
+    try { if (s) { await pide("DELETE", { punto: s.endpoint }); await s.unsubscribe(); } yaNo(true); ofrece(); } catch (x) { dice(x.message); }
+  }
+  (async () => {
+    if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) return esIphone && dice(esApp ? "Para recibir notificaciones, actualiza el iPhone o el iPad a la versión 16.4 o posterior." : "En el iPhone y el iPad, las notificaciones llegan a la app instalada.");
+    if (Notification.permission === "denied") return bloqueado();
+    const s = await (await navigator.serviceWorker.getRegistration("/panel"))?.pushManager.getSubscription();
+    if (!s || Notification.permission !== "granted") return ofrece();
+    (await pide("POST", { punto: s.endpoint, mira: true })).activo ? activo() : ofrece();
+  })().catch(() => { });
 }
 
 // ---------- Aspecto de móvil ----------

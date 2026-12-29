@@ -11,7 +11,7 @@ const ABRE = '<div class="app-abre" aria-hidden="true"><svg viewBox="0 0 200 200
 export const abre = req => /(^|;\s*)ys-abierta=1/.test(req.headers.get("cookie") || "") ? "" : ABRE;
 export const conApp = html => html.replace("</title>", () => `</title>${CABEZA}`);
 // Las páginas del servidor no dejan usar programas: aquí se abre solo para el de la app
-export const politica = (p, origen) => p?.startsWith("default-src 'none'") ? `${p}; script-src ${origen}/panel/app.js; connect-src 'self'; manifest-src 'self'` : p;
+export const politica = (p, origen) => p?.startsWith("default-src 'none'") ? `${p}; script-src ${origen}/panel/app.js; worker-src ${origen}/panel/avisador.js; connect-src 'self'; manifest-src 'self'` : p;
 
 const trazos = (t, x) => `<svg viewBox="0 0 120 90" role="img" aria-label="${t}"><g fill="none" stroke="#06402a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">${x}</g></svg>`;
 const DIBUJO = {
