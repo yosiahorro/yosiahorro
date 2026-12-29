@@ -15,7 +15,7 @@ export async function inicio(env, y) {
     uno(`SELECT count(DISTINCT r.grupo) n, min(c.creada) desde FROM comparativas c JOIN resultados r ON r.ref = c.id WHERE r.resultado = 'pendiente' AND c.creada >= ? AND ${suyo(y, "c.canal")}`, viven, y.v),
     uno(`SELECT count(*) n, min(cerrado) desde FROM resultados WHERE resultado = 'firma' AND ${suyo(y, "canal")}`, y.v),
     uno(`SELECT count(*) n FROM avisos a JOIN clientes c ON c.id = a.cliente WHERE a.estado = 'preparado' AND ${suyo(y, "c.canal")}`, y.v),
-    uno(`SELECT count(CASE WHEN clase <> 'estudio' AND dia >= ?1 THEN 1 END) sol, count(CASE WHEN clase = 'estudio' AND dia >= ?1 THEN 1 END) est, count(DISTINCT CASE WHEN resultado = 'contratado' AND doble = 0 AND cerrado >= ?1 THEN grupo END) si FROM resultados WHERE resultado <> 'excluido' AND ${suyo(y, "canal").replace("?", "?2")}`, `${hoy.slice(0, 8)}01`, y.v),
+    uno(`SELECT count(CASE WHEN clase <> 'estudio' AND dia >= ?1 THEN 1 END) sol, count(CASE WHEN clase = 'estudio' AND dia >= ?1 THEN 1 END) est, coalesce(sum(CASE WHEN resultado = 'contratado' AND doble = 0 AND cerrado >= ?1 THEN contratos END), 0) si FROM resultados WHERE resultado <> 'excluido' AND ${suyo(y, "canal").replace("?", "?2")}`, `${hoy.slice(0, 8)}01`, y.v),
     y.jefe ? uno("SELECT count(*) n FROM envios WHERE estado IN ('rechazado', 'revisar') OR accion = 1") : nada,
     env.DB.prepare(`SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.canal, s.datos, c.estado crm, c.situacion, c.accion FROM solicitudes s LEFT JOIN envios c ON c.solicitud = s.id WHERE s.estado = 'nueva' AND ${suyo(y, "s.canal")} ORDER BY s.creada LIMIT 6`).bind(y.v).all(),
     marcadorInicio(env, y),

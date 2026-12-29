@@ -97,6 +97,16 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - La firma de cada uno está en `ajustes`, clave `firma:<miembro>` (`firma:` la de quien lleva la web).
 - Si dos personas tocan lo mismo a la vez: marcar dice siempre el estado final, y pasar una solicitud o guardar una ficha de cliente se para con un aviso si otra persona la ha cambiado antes.
 
+## Estudios y contratos con varios suministros
+
+- `web/panel/varios.js` lleva la lista (hasta 50) y la compañía para todos; `web/panel/dibujo-varios.js`, las hojas. Solo está en el formulario el suministro abierto: el resto del estudio trabaja siempre con uno. Los que no ahorran no entran. El PDF de un solo suministro sale igual que antes.
+- La copia guardada lleva `suministros` y `campos.k = "varios"`. En `resultados`, la columna `contratos` dice cuántos son: marcador, Análisis, Inicio y Equipo suman esa columna.
+- Al contratar hay UNA solicitud y una firma, con `datos.suministros` (oferta, CUPS y dirección de cada uno). Los documentos son el DNI y `factura-1`, `factura-2`…
+- Al CRM va un contrato por suministro, con el identificador `<solicitud>-<n>`. Cada uno está en `envios_partes`; `envios` es el resumen. Van de 20 en 20: la pantalla del comercial pide la tanda siguiente mientras espera y, si no, la tarea de cada hora. Solo queda «rechazado» si no ha entrado ninguno; así no se contrata dos veces lo que ya está dentro.
+- Una oferta escrita a mano o sin equivalente queda en «Revisar», para tramitarla a mano y pulsar «Ya lo he metido yo».
+- Sin comprobar: si el CRM admite varios contratos con el mismo DNI o CIF. Su guía da `conflict` cuando el titular ya consta. Probarlo antes de pasar a real.
+- Aplicar la migración 0014 ANTES de publicar, y antes la 0013 (firma a distancia). Solo añaden: la versión anterior funciona igual con ellas.
+
 ## Clientes, firmas y listas del panel
 
 - **Clientes** (`listaClientes` en `servidor/clientes.js`) solo enseña a quien tiene un resultado `firma` (enviado a firma) o `contratado`, venga de la tabla `clientes`, de una solicitud o de un estudio. Cada persona sale una vez: la ficha manda sobre su solicitud y la solicitud sobre el estudio hecho desde ella (`campos.solicitud`). No se borra a nadie ni se guarda nada más tiempo: cuando se borran los datos de un estudio (7 días) o de una solicitud (`DIAS`), deja de salir.

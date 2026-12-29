@@ -14,15 +14,15 @@ import { caducanFirmas, enlaces, firmaCliente, firmado, listaFirmas } from "./fi
 import { informe } from "./informe.js";
 import { inicio } from "./inicio.js";
 import { cpValido, lugarDe } from "./lugar.js";
-import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
+import { accionEnvio, cupsValido, encola, envia, envioDe, estadoParte, idTarifa, ofertas, panelEnvio, partesDe, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
 import { paginaApp } from "./app.js";
 import { cifras, esc, et, fecha, fila as filaDe, hace, llama, pagina, vacio } from "./pagina.js";
-import { buscaTarifa, enHtml, tarifaDeEstudio, enTexto, titulo } from "./tarifa.js";
+import { buscaTarifa, enHtml, fuentes, tarifaDeEstudio, enTexto, titulo, tituloVarios } from "./tarifa.js";
 
 const VERSION_TEXTO = "2026-12-27"; // Cambiar cuando cambie el texto de la autorización
 const VERSION_TEXTO_CRM = "2026-12-28, con empresa colaboradora"; // El de las ofertas que van al CRM
 const VERSION_TEXTO_PANEL = "2026-12-27, con CUPS y dirección"; // El de un contrato pedido desde un estudio que no va al CRM
-const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
+const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, MAX_SUMINISTROS = 50, HORA = 3600e3;
 const CAMPOS = { contrato: ["dni-delante", "dni-detras", "factura"], negocio: ["factura"], llamada: [] };
 const NEGOCIOS = ["Bar o restaurante", "Tienda", "Oficina", "Taller", "Industria", "Comunidad", "Sin indicar"];
 
@@ -123,7 +123,9 @@ function valida(e) {
 }
 
 // Lo que lleva un contrato que sale de un estudio, firme el cliente aquí o a distancia. e: lo escrito y firmado, con la tarifa del estudio
+// Con varios suministros, e.suministros: [{ nombre, tarifa, anual, potencia }] y e.direcciones, en el mismo orden. Una firma para todos
 export async function contratoDe(env, origen, e) {
+  if (e.suministros) return variosDe(env, origen, e);
   const d = valida({ ...e, tipo: "contrato", elegida: e.tarifa, avisos: undefined }); delete d.avisos; delete d.comparativa;
   if (!d.firma) throw new Fallo(400, "Falta la firma del cliente.");
   const t = d.tarifa = await tarifaDeEstudio(env, origen, e.tarifa, e.anual), crm = await vaAlCrm(env, t);
@@ -132,21 +134,40 @@ export async function contratoDe(env, origen, e) {
   if (t.ambito === "negocio") d.titular = titularValido(e.titular);
   return Object.assign(d, paraCrm({ ...e, suministro: { ...e.direccion, potencia: e.potencia } }, d.titular, t), { oferta: titulo(t), texto: crm ? VERSION_TEXTO_CRM : VERSION_TEXTO_PANEL });
 }
+async function variosDe(env, origen, e) {
+  const l = e.suministros, di = e.direcciones; if (!Array.isArray(l) || !l.length || l.length > MAX_SUMINISTROS || !Array.isArray(di) || di.length !== l.length) throw new Fallo(400, "Revisa los suministros.");
+  const d = valida({ ...e, tipo: "contrato", elegida: true, avisos: undefined }); delete d.avisos; delete d.comparativa; if (!d.firma) throw new Fallo(400, "Falta la firma del cliente.");
+  const [de, crm] = await Promise.all([fuentes(env, origen), ofertas(env)]), sale = []; let auto = false;
+  for (const [i, s] of l.entries()) {
+    const nombre = (typeof s?.nombre === "string" ? s.nombre.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) : "") || `Suministro ${i + 1}`, tarifa = await tarifaDeEstudio(env, origen, s?.tarifa, s?.anual, undefined, de);
+    if (!tarifa) throw new Fallo(409, `Los precios de «${nombre}» acaban de cambiar. Recarga la página y vuelve a intentarlo.`);
+    if (tarifa.ambito !== (sale[0]?.tarifa ?? tarifa).ambito) throw new Fallo(400, "Revisa los suministros."); auto ||= !tarifa.mano && crm.includes(idTarifa(tarifa));
+    if (tarifa.ambito === "negocio") d.titular ??= titularValido(e.titular);
+    let x; try { x = paraCrm({ ...e, suministro: { ...di[i], potencia: s.potencia } }, d.titular, tarifa); } catch (y) { throw y instanceof Fallo && /CUPS|dirección|postal|municipio|potencia/.test(y.message) ? new Fallo(400, `${nombre}: ${y.message[0].toLowerCase()}${y.message.slice(1)}`) : y; }
+    const { suministro, ...suyo } = x; if (sale.some(o => o.suministro.cups === suministro.cups)) throw new Fallo(400, `El CUPS de «${nombre}» está repetido.`);
+    Object.assign(d, suyo); sale.push({ nombre, tarifa, suministro });
+  }
+  if (auto !== (e.auto === true)) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a intentarlo.");
+  return Object.assign(d, { suministros: sale, oferta: tituloVarios(sale), texto: auto ? VERSION_TEXTO_CRM : VERSION_TEXTO_PANEL });
+}
+// Los documentos que lleva una solicitud. Con varios suministros, una factura de cada uno
+const camposDe = s => { const l = s.tipo === "contrato" && JSON.parse(s.datos).suministros; return l ? ["dni-delante", "dni-detras", ...l.map((_, i) => `factura-${i + 1}`)] : CAMPOS[s.tipo]; };
 // Un contrato por estudio, salvo que el CRM rechazara el anterior. c: { sol, canal } del estudio
 export async function contratoYa(env, c) {
   const ya = c.sol && await env.DB.prepare("SELECT s.id, s.tipo, s.datos, e.estado FROM solicitudes s LEFT JOIN envios e ON e.solicitud = s.id WHERE s.id = ? AND s.estado <> 'incompleta' AND s.canal IS ?").bind(c.sol, c.canal).first();
   return { ya, sigue: ya?.tipo === "contrato" && ya.estado !== "rechazado" };
 }
 // Un contrato pedido desde un estudio del panel, con el cliente delante. Solo se crea la solicitud: los documentos entran después por /api, como los de la web
-async function contrata(req, env, url, p, y) {
+async function contrata(req, env, url, p, y, ctx) {
   if (p[1] === "enlaces") return enlaces(req, env, url, p.slice(2), y);
   if (p.length === 2 && req.method === "GET") {
     const s = await env.DB.prepare(`SELECT id FROM solicitudes WHERE id = ? AND ${suyo(y, "canal")}`).bind(p[1], y.v).first(), e = s && await envioDe(env, s.id); if (!e) return json({ ya: false });
-    return json({ ya: !["pendiente", "enviando"].includes(e.estado), bien: e.estado === "enviado", texto: `${textoEnvio(e)}. ${e.motivo}`.trim() });
+    if (e.estado === "pendiente" && e.sigue) ctx?.waitUntil(envia(env, s.id).catch(x => console.error("crm", x.message))); // son muchos y van por tandas
+    return json({ ya: !["pendiente", "enviando"].includes(e.estado), bien: e.estado === "enviado", texto: `${e.sigue ? "" : `${textoEnvio(e)}. `}${e.motivo}`.trim() });
   }
   if (p.length !== 1 || req.method !== "POST") throw new Fallo(404, "No existe.");
   if (!abierto(env)) throw new Fallo(503, "Los contratos están cerrados ahora mismo.");
-  if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande.");
+  if (!(Number(req.headers.get("content-length")) <= 550000)) throw new Fallo(413, "Solicitud demasiado grande.");
   const e = await req.json().catch(() => null); if (!e || typeof e !== "object") throw new Fallo(400, "Solicitud no válida.");
   const c = await env.DB.prepare(`SELECT id, canal, json_extract(datos, '$.campos.solicitud') sol FROM comparativas WHERE id = ? AND ${suyo(y, "canal")}`).bind(String(e.estudio), y.v).first();
   if (!c) throw new Fallo(404, "Este estudio ya no está. Vuelve a guardarlo.");
@@ -168,9 +189,10 @@ async function conTarifa(env, origen, e, d) {
 export async function borra(env, id) {
   const { results } = await env.DB.prepare("SELECT clave FROM archivos WHERE solicitud = ?").bind(id).all();
   if (results.length) await env.ARCHIVOS.delete(results.map(r => r.clave));
-  await env.DB.batch([suelta(env, id), env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM envios WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM pases WHERE ref = ?").bind(id), env.DB.prepare("DELETE FROM firmas WHERE solicitud = ? AND estado NOT IN ('caducado', 'anulado')").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
+  await env.DB.batch([suelta(env, id), env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM envios WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM envios_partes WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM pases WHERE ref = ?").bind(id), env.DB.prepare("DELETE FROM firmas WHERE solicitud = ? AND estado NOT IN ('caducado', 'anulado')").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
 }
 
+const alCrm = async (env, d) => { if (!d.suministros) return vaAlCrm(env, d.tarifa); const o = await ofertas(env); return d.suministros.some(s => !s.tarifa.mano && o.includes(idTarifa(s.tarifa))); };
 // El aviso no lleva nombre, teléfono, DNI ni cuenta: solo dice que hay algo nuevo y dónde verlo
 async function avisa(env, s) {
   if (!env.AVISO_DESDE || !env.CORREO) return false;
@@ -225,11 +247,11 @@ async function api(req, env, ctx, url) {
 
   if (p[2] === "archivos" && p.length === 4 && req.method === "PUT") {
     const bytes = Number(req.headers.get("content-length"));
-    if (!CAMPOS[s.tipo].includes(p[3])) throw new Fallo(400, "Archivo no esperado.");
+    const esperados = camposDe(s); if (!esperados.includes(p[3])) throw new Fallo(400, "Archivo no esperado.");
     if (!(bytes > 0) || !req.body) throw new Fallo(400, "El archivo está vacío.");
     if (bytes > MAX_ARCHIVO) throw new Fallo(413, "El archivo pesa más de 12 MB.");
     const { n } = await env.DB.prepare("SELECT count(*) n FROM archivos WHERE solicitud = ?").bind(s.id).first();
-    if (n >= MAX_ARCHIVOS) throw new Fallo(400, "Demasiados archivos.");
+    if (n >= Math.max(MAX_ARCHIVOS, esperados.length * 3)) throw new Fallo(400, "Demasiados archivos.");
     let nombre = "documento"; try { nombre = decodeURIComponent(req.headers.get("x-nombre") || "").replace(/[^\p{L}\p{N} ._()-]/gu, "_").slice(-100) || nombre; } catch { }
     const clave = `${s.id}/${crypto.randomUUID()}`;
     // Se anota antes de subir: si algo falla a medias, la limpieza lo encuentra
@@ -246,13 +268,13 @@ async function api(req, env, ctx, url) {
 
   if (p[2] === "fin" && p.length === 3 && req.method === "POST") {
     const { results } = await env.DB.prepare("SELECT DISTINCT campo FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(s.id).all(), hay = results.map(r => r.campo);
-    if (s.tipo === "contrato" && !CAMPOS.contrato.every(c => hay.includes(c))) throw new Fallo(400, "Falta algún documento.");
+    if (s.tipo === "contrato" && !camposDe(s).every(c => hay.includes(c))) throw new Fallo(400, "Falta algún documento.");
     if (s.tipo === "negocio" && JSON.parse(s.datos).oferta === "Estudio con factura" && !hay.length) throw new Fallo(400, "Falta la factura.");
     await env.DB.prepare("UPDATE solicitudes SET estado = 'nueva', token = '' WHERE id = ?").bind(s.id).run();
     if (seguimiento(env)) await entra(env, url.origin, s);
     if (JSON.parse(s.datos).copia) { await firmado(env, s).catch(x => console.error("firma", x.message)); await enlazaEstudio(env, s).catch(x => console.error("análisis", x.message)); }
     // El aviso sale después del envío para poder decir cómo ha ido
-    if (s.tipo === "contrato" && await vaAlCrm(env, JSON.parse(s.datos).tarifa)) { await encola(env, s.id); ctx.waitUntil(envia(env, s.id).catch(x => console.error("crm", x.message)).then(() => avisa(env, s))); }
+    if (s.tipo === "contrato" && await alCrm(env, JSON.parse(s.datos))) { await encola(env, s); ctx.waitUntil(envia(env, s.id).catch(x => console.error("crm", x.message)).then(() => avisa(env, s))); }
     else ctx.waitUntil(avisa(env, s));
     ctx.waitUntil(notificaNueva(env, s).catch(x => console.error("notificación", x.message)));
     ctx.waitUntil(anotaSolicitud(env, s).catch(x => console.error("análisis", x.message))); // si falla, la solicitud ya está guardada
@@ -294,8 +316,13 @@ export function filaSolicitud(y, s, bs = "") {
     medio: `${esc([d.negocio, d.negocio && d.tarifa ? titulo(d.tarifa) : d.oferta].filter(Boolean).join(". "))}${q ? `<small>Lo lleva <b>${esc(q)}</b></small>` : ""}`,
     lado: `${et(TIPO[s.tipo], { contrato: "os", negocio: "am" }[s.tipo])} ${s.resultado && s.resultado !== "pendiente" ? etResultado(s.resultado) : abierta ? "" : et("Hecha", "gr")} ${s.crm ? et(textoEnvio({ estado: s.crm, situacion: s.situacion }), crmMal ? "ro" : "gr") : ""} ${s.modo === "prueba" ? et("Prueba", "gr") : ""}<small>${abierta && s.creada < Date.now() - SIN_ATENDER ? `<span class="ur">${hace(s.creada)}</span>` : hace(s.creada)}</small>`, bs: llama(d.telefono) + bs });
 }
+// Los suministros de un contrato con varios: qué oferta lleva cada uno, dónde está, su factura y cómo va en el CRM
+function suministrosDe(s, d, fs, partes) {
+  const euro = v => `${Math.round(v).toLocaleString("es-ES", { useGrouping: "always" })} €`, ah = t => t.anual ? t.anual.antes - t.anual.despues : 0;
+  return `<section class="cj"><h2>Sus ${d.suministros.length} suministros</h2><p>Ahorro de todos: <b>${euro(d.suministros.reduce((a, x) => a + Math.round(ah(x.tarifa)), 0))} al año</b></p>${d.suministros.map((x, i) => { const n = i + 1, p = partes.find(q => q.n === n), a = x.suministro; return `<details style="border-top:1.5px solid #cfe0d7;padding:12px 0"${p && ["rechazado", "revisar"].includes(p.estado) ? " open" : ""}><summary style="cursor:pointer"><b>${esc(x.nombre)}</b> ${p ? et(...estadoParte(p)) : ""}<br><span class="s">${esc(titulo(x.tarifa))}${ah(x.tarifa) >= 1 ? `. ${euro(ah(x.tarifa))} menos al año` : ""}</span></summary>${p?.motivo ? `<p class="s" style="margin:10px 0">${esc(p.motivo)}</p>` : ""}<dl><dt>CUPS</dt><dd>${esc(a.cups)}</dd>${a.potencia ? `<dt>Potencia contratada</dt><dd>${a.potencia === "mas10" ? "Más de 10 kW" : "10 kW o menos"}</dd>` : ""}<dt>Dirección</dt><dd>${esc(`${[a.calle, a.numero, a.piso].filter(Boolean).join(", ")}, ${a.cp} ${a.municipio}`)}</dd>${fs.filter(f => f.campo === `factura-${n}`).map(f => `<dt>Factura</dt><dd><a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a></dd>`).join("")}</dl>${enHtml(x.tarifa).replace("<h2>Tarifa elegida</h2>", "").replace(/<p class="s">.*$/, "")}</details>`; }).join("")}</section>`;
+}
 // y: quién entra y qué puede ver, según identifica() en equipo.js. Todo lo que se lee o se cambia aquí pasa por suyo(y, …)
-export async function panel(req, env, url, y) {
+export async function panel(req, env, url, y, ctx) {
   const p = url.pathname.split("/").slice(2).filter(Boolean);
   if (req.method === "POST" && req.headers.get("origin") !== url.origin) return pagina("No permitido", "<h1>No permitido</h1>", 403);
   if (p[0] === "equipo") return panelEquipo(req, env, url, p.slice(1), y);
@@ -305,7 +332,7 @@ export async function panel(req, env, url, y) {
   if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return !y.jefe ? pagina("No existe", "<h1>No existe</h1>", 404) : facturas(req, env, url, p);
   if (p[0] === "app" && p.length === 1) return paginaApp();
   if (p[0] === "notificaciones" && p.length === 1) return notificaciones(req, env, url, y);
-  if (p[0] === "contratar") return contrata(req, env, url, p, y);
+  if (p[0] === "contratar") return contrata(req, env, url, p, y, ctx);
   if (p[0] === "marcador" && p.length === 1) return paginaMarcador(env, y, url);
   if (["app.js", "avisador.js", "contratar.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "ofertas.js", "ofertas.css", "varios.js", "varios.css", "dibujo-varios.js", "comisiones", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) return inicio(env, y);
@@ -339,16 +366,16 @@ export async function panel(req, env, url, y) {
   if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer. En el análisis solo queda que hubo una solicitud, sin nada que la una a esta persona.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
   // Para empezar su estudio sin volver a escribir lo que ya dejó
   if (p[1] === "para-estudio") {
-    const d = JSON.parse(s.datos), t = d.tarifa, n = s.tipo === "negocio" || t?.ambito === "negocio";
-    return json({ id: s.id, nombre: d.titular?.nombre || d.nombre || "", s: n ? "negocio" : "hogar", k: (t?.energia || d.avisos?.energia) === "gas" ? "gas" : "luz", peaje: t?.peaje || "", tarifa: t ? { compania: t.datos.compania, tarifa: t.datos.tarifa } : null, consumo: d.avisos?.consumo || null, contacto: { ...d.titular?.nombre || d.nombre ? { nombre: d.titular?.nombre || d.nombre } : {}, correo: d.correo || "", telefono: /^[67]/.test(d.telefono) ? d.telefono : "", cp: d.suministro?.cp || d.cp || "" } });
+    const d = JSON.parse(s.datos), t = d.tarifa ?? (d.suministros && { ambito: d.suministros[0].tarifa.ambito }), n = s.tipo === "negocio" || t?.ambito === "negocio";
+    return json({ id: s.id, nombre: d.titular?.nombre || d.nombre || "", s: n ? "negocio" : "hogar", k: (t?.energia || d.avisos?.energia) === "gas" ? "gas" : "luz", peaje: t?.peaje || "", tarifa: t?.datos ? { compania: t.datos.compania, tarifa: t.datos.tarifa } : null, consumo: d.avisos?.consumo || null, contacto: { ...d.titular?.nombre || d.nombre ? { nombre: d.titular?.nombre || d.nombre } : {}, correo: d.correo || "", telefono: /^[67]/.test(d.telefono) ? d.telefono : "", cp: lugarDe(d)?.cp || "" } });
   }
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";
   let r = await resultadoDe(env, s.id); if (!r) { await anotaSolicitud(env, s); r = await resultadoDe(env, s.id); }
-  const quien = d.nombre || d.titular?.nombre || d.correo, pase = await cajaPase(env, y, "solicitud", s, lugarDe(d)), crm = panelEnvio(await envioDe(env, s.id), y.jefe);
+  const quien = d.nombre || d.titular?.nombre || d.correo, pase = await cajaPase(env, y, "solicitud", s, lugarDe(d)), crm = panelEnvio(await envioDe(env, s.id), y.jefe), partes = d.suministros ? await partesDe(env, s.id) : [];
   const ficha = d.avisos && await env.DB.prepare(`SELECT id, contratada FROM clientes WHERE json_extract(consentimiento, '$.solicitud') = ? AND ${suyo(y, "canal")}`).bind(s.id, y.v).first();
   return pagina(quien || TIPO[s.tipo], `<a class="vo" href="/panel/solicitudes">‹ Solicitudes</a><h1>${esc(quien) || TIPO[s.tipo]}</h1><div class="tl">${et(TIPO[s.tipo], { contrato: "os", negocio: "am" }[s.tipo])} ${r?.resultado !== "pendiente" ? etResultado(r.resultado) : s.estado === "hecha" ? et("Hecha", "gr") : et("Sin atender", "am")} ${s.modo === "prueba" ? et("Prueba", "gr") : ""}</div>
 <div class="dc pri"><div><section class="cj"><h2>Sus datos</h2><dl>${fila("Recibida", `${fecha(s.creada)}, ${hace(s.creada)}`)}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${d.titular ? fila("Titular", d.titular.tipo === "sociedad" ? "Sociedad" : "Autónomo") + fila(d.titular.tipo === "sociedad" ? "Razón social" : "Nombre", esc(d.titular.nombre)) + fila(d.titular.tipo === "sociedad" ? "CIF" : "NIF", esc(d.titular.nif)) + fila("Representante", esc(d.titular.representante)) + fila("DNI del representante", esc(d.firmanteNif)) : ""}${fila("Nombre", esc(d.nombre))}${fila("DNI o NIE", esc(d.nif))}${d.suministro ? fila("CUPS", esc(d.suministro.cups)) + (d.suministro.potencia ? fila("Potencia contratada", d.suministro.potencia === "mas10" ? "Más de 10 kW" : "10 kW o menos") : "") + fila("Dirección del suministro", esc(`${[d.suministro.calle, d.suministro.numero, d.suministro.piso].filter(Boolean).join(", ")}, ${d.suministro.cp} ${d.suministro.municipio}`)) : ""}${d.cp ? fila("Código postal", esc(lugarDe(d).texto)) : ""}${fila("Teléfono", d.telefono && `<a href="tel:${esc(d.telefono)}">${esc(d.telefono)}</a>`)}${fila("Correo", d.correo && `<a href="mailto:${esc(d.correo)}">${esc(d.correo)}</a>`)}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
-${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${d.distancia ? fila("Firmada a distancia", `El ${fecha(d.distancia.firmada)}, desde el enlace enviado a ${esc(d.distancia.correo)}`) : ""}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl></section>${d.tarifa ? `<section class="cj">${enHtml(d.tarifa)}</section>` : ""}</div>
+${fs.filter(f => !/^factura-/.test(f.campo)).map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${d.distancia ? fila("Firmada a distancia", `El ${fecha(d.distancia.firmada)}, desde el enlace enviado a ${esc(d.distancia.correo)}`) : ""}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl></section>${d.tarifa ? `<section class="cj">${enHtml(d.tarifa)}</section>` : ""}${d.suministros ? suministrosDe(s, d, fs, partes) : ""}</div>
 <div><section class="cj ve"><h2>Siguiente paso</h2><div class="mar">${llama(d.telefono)}<a class="bt p" style="margin:0" href="/panel/estudio#solicitud=${s.id}">Hacer su estudio</a></div>
 <h2>¿En qué acabó?</h2>${botones(r, "solicitud")}<p class="s" style="margin:14px 0 0">Al marcar «Enviado a firma» o «Contratado» pasa a <a href="/panel/clientes">Clientes</a>.${ficha ? ` Pidió avisos: si contrata, apunta su tarifa en <a href="/panel/clientes/${ficha.id}#contrato">su ficha</a>.` : ""}</p>
 <form method="post" action="/panel/${s.id}/hecha"><button class="g" name="a" value="${s.estado === "hecha" ? "nueva" : "hecha"}">${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form></section>
@@ -376,7 +403,7 @@ export default {
       if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
       const correo = await quien(req, env), y = correo && await identifica(req, env, correo);
       if (!y) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
-      return marcaNavegador(await conMenu(await panel(req, env, url, y), y, url, req));
+      return marcaNavegador(await conMenu(await panel(req, env, url, y, ctx), y, url, req));
     } catch (e) {
       if (e instanceof Fallo) return json({ error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}) }, e.estado);
       console.error("error", url.pathname.split("/")[1], e.message);

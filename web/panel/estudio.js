@@ -1,6 +1,7 @@
 // Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos, las ofertas que se guardan, la firma y una copia de cada estudio descargado, durante 7 días.
 import { cabe, desglose, HIDPRO, kwhAnual, REP, sinIVA, slug } from "./calculo.js";
 import { abreContrato, olvidaContrato } from "./contratar.js";
+import { ofertasDe } from "/contrato.js";
 import { ensena } from "./ensena.js";
 import { selector } from "./ofertas.js";
 import { bytes, ent, eur, imagen, medios, movil, nf, pdf } from "./dibujo.js";
@@ -266,9 +267,10 @@ async function contratar() {
   if (/\bde ejemplo$/i.test(D.nombre)) return no(1, "Es el estudio de ejemplo. Pon el nombre del cliente para contratar.");
   let e; try { e = await fetch("/api/estado").then(r => r.json()); } catch { return no(3, "No hay conexión. Inténtalo otra vez."); }
   if (!["prueba", "real"].includes(e.modo)) return no(3, "Los contratos están cerrados ahora mismo.");
-  const t = tarifaDe(), c = $("p1").value && !seis() ? Math.max(num("p1"), num("p2")) : 0, d = D;
-  abreContrato($("fc"), { clave, estudio: abierta?.id || copia?.id || "", negocio: neg(), nombre: d.nombre, oferta: `${d.o.compania}, ${d.o.tarifa || "sin nombre"}`, prueba: e.modo === "prueba", auto: !t.mano && e.crm.includes([t.ambito, t.energia, t.peaje, slug(t.datos)].join("|")), contacto: { nombre: d.nombre, ...contacto },
-    datos: () => ({ tarifa: t, potencia: c > 10 ? "mas10" : "hasta10", anual: { antes: d.total * 365 / factura().dias, despues: d.total * 365 / factura().dias - d.anual } }),
+  const potencia = () => $("p1").value && !seis() && Math.max(num("p1"), num("p2")) > 10 ? "mas10" : "hasta10", vaSola = t => !t.mano && e.crm.includes([t.ambito, t.energia, t.peaje, slug(t.datos)].join("|")), d = D;
+  const l = V.hay() && V.cada(s => ({ nombre: s.nombre, tarifa: tarifaDe(), potencia: potencia(), anual: { antes: s.d.total * 365 / s.d.dias, despues: s.d.total * 365 / s.d.dias - s.d.anual } })), t = !l && tarifaDe(), pot = !l && potencia(), solos = l ? l.filter(s => vaSola(s.tarifa)).length : 0;
+  abreContrato($("fc"), { clave, estudio: abierta?.id || copia?.id || "", negocio: neg(), nombre: d.nombre, oferta: l ? ofertasDe(l.map(s => ({ nombre: s.nombre, ...s.tarifa.datos, tarifa: s.tarifa.datos.tarifa || "sin nombre" }))) : `${d.o.compania}, ${d.o.tarifa || "sin nombre"}`, ...l ? { suministros: l.map(s => ({ nombre: s.nombre, oferta: `${s.tarifa.datos.compania}, ${s.tarifa.datos.tarifa}${vaSola(s.tarifa) ? "" : ". Se tramita a mano"}` })), solos } : {}, prueba: e.modo === "prueba", auto: l ? solos > 0 : vaSola(t), contacto: { nombre: d.nombre, ...contacto },
+    datos: () => l ? { suministros: l } : ({ tarifa: t, potencia: pot, anual: { antes: d.total * 365 / factura().dias, despues: d.total * 365 / factura().dias - d.anual } }),
     guarda: async () => { await guardaCopia(); const id = abierta?.id || copia?.id; if (!id) throw new Error("No se ha podido guardar el estudio. Inténtalo otra vez."); return id; }, atras: () => irA(3, true), hecho: id => { solicitud = id; if (abierta) abierta.campos.solicitud = id; sucio = false; }, nuevo: () => empieza() });
   irA(4, true);
 }

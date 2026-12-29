@@ -103,3 +103,46 @@ test("si se corta al subir los documentos puede repetir, y los que ya subió el 
   assert.deepEqual((await e.cliente("datos", { token, cifras: "0001" })).j.tiene, ["factura"]); const a = await e.cliente("firmar", firmado(token)); await sube(a.j, "dni-delante"); const b = await e.cliente("firmar", firmado(token)); assert.equal(b.estado, 201); assert.equal(await sube(a.j, "dni-delante"), 404);
   for (const c of ["dni-delante", "dni-detras"]) assert.equal(await sube(b.j, c), 200); assert.equal(e.db.prepare("SELECT count(*) n FROM archivos").get().n, 3); const f = await s.fetch(new Request(`${WEB}/api/solicitudes/${b.j.id}/fin`, { method: "POST", headers: { origin: WEB, "x-token": b.j.token } }), e.env, { waitUntil: p => van.push(p) }); assert.equal(f.status, 200); await Promise.all(van); assert.equal(e.firma(r.j.id).estado, "firmado");
 });
+
+// ---------- Varios suministros ----------
+const L23 = "TRWAGMYFPDXBNJZSQVHLCKE", cupsDe = i => { const d = `00210000000${10000 + i}`, n = Number(BigInt(d) % 529n); return `ES${d}${L23[Math.floor(n / 23)]}${L23[n % 23]}`; };
+const DIR = i => ({ cups: cupsDe(i), calle: "Calle Inventada", numero: String(i), piso: "", cp: "33201", municipio: "Gijón" }), MANO = { ...pedido().tarifa, datos: { ...OFERTA, consumo: [.14] } };
+const varios = (n, mas = {}, tarifa = () => pedido().tarifa) => { const { tarifa: t, anual, potencia, direccion, ...d } = pedido(); return { ...d, suministros: Array.from({ length: n }, (_, i) => ({ nombre: `Piso ${i + 1}`, tarifa: tarifa(i), potencia, anual })), direcciones: Array.from({ length: n }, (_, i) => DIR(i + 1)), ...mas }; };
+const sube = async (e, j, n) => { const s = (await import("./index.js")).default, van = [], pide = async (ruta, method, body) => s.fetch(new Request(WEB + `/api/solicitudes/${j.id}/${ruta}`, { method, headers: { origin: WEB, "x-token": j.token, ...body ? { "content-length": String(body.length) } : {} }, body }), e.env, { waitUntil: p => van.push(p) });
+  for (const c of ["dni-delante", "dni-detras"]) await pide(`archivos/${c}`, "PUT", "%PDF-1.4"); assert.equal((await pide("fin", "POST")).status, 400); assert.equal((await pide(`archivos/factura-${n + 1}`, "PUT", "%PDF-1.4")).status, 400); for (let i = 1; i <= n; i++) assert.equal((await pide(`archivos/factura-${i}`, "PUT", "%PDF-1.4")).status, 200); assert.equal((await pide("fin", "POST")).status, 200); await Promise.all(van); };
+const partes = e => e.db.prepare("SELECT estado, count(*) n FROM envios_partes GROUP BY 1 ORDER BY 1").all().map(x => `${x.estado} ${x.n}`).join(", ");
+
+test("50 suministros: una firma, y un contrato por suministro que va saliendo por tandas", async () => {
+  const e = await monta(); await e.estudio(EST, "m1"); const r = await e.crea("ana@example.com", varios(50)); assert.equal(r.estado, 201, r.t); await sube(e, r.j, 50);
+  assert.equal(partes(e), "enviado 20, pendiente 30"); const mira = async () => (await e.pide("ana@example.com", `/panel/contratar/${r.j.id}`)).t; assert.match(await mira(), /"ya":false.*Enviados 20 de 50/);
+  await new Promise(x => setTimeout(x, 300)); if (partes(e) === "enviado 20, pendiente 30") { const { envia } = await import("./crm.js"); await envia(e.env, r.j.id); } assert.equal(partes(e), "enviado 40, pendiente 10");
+  const { envia } = await import("./crm.js"); assert.equal(await envia(e.env, r.j.id), "enviado"); assert.equal(partes(e), "enviado 50"); assert.match(await mira(), /"ya":true,"bien":true/);
+  assert.equal(e.res(r.j.id).resultado, "firma"); assert.equal(e.res(EST).resultado, "firma"); assert.equal(e.db.prepare("SELECT contratos FROM resultados WHERE ref = ?").get(r.j.id).contratos, 50);
+  const p = (await e.pide("ana@example.com", `/panel/${r.j.id}`)).t; assert.match(p, /Sus 50 suministros/); assert.match(p, /10\.000 €/); assert.match((await e.pide("ana@example.com", "/panel/solicitudes")).t, /50 suministros con Compañía Uno/);
+  await e.pide(JEFE, `/panel/${r.j.id}/borrar`, { method: "POST", datos: { a: 1 } }); assert.equal(e.db.prepare("SELECT count(*) n FROM envios_partes").get().n, 0);
+});
+
+test("varios suministros: lo que no va al CRM se tramita a mano y no se puede contratar dos veces", async () => {
+  const e = await monta(); await e.estudio(EST, null); const r = await e.crea(JEFE, varios(3, {}, i => i === 1 ? MANO : pedido().tarifa)); assert.equal(r.estado, 201, r.t); await sube(e, r.j, 3);
+  assert.equal(partes(e), "enviado 2, revisar 1"); const s = e.db.prepare("SELECT * FROM envios").get(); assert.equal(s.estado, "revisar"); assert.match(s.motivo, /Han entrado 2 de 3 contratos\. Mira Piso 2/); assert.equal((await e.crea(JEFE, varios(3))).estado, 409);
+  await e.pide(JEFE, `/panel/${r.j.id}/crm-dentro`, { method: "POST", datos: { a: 1 } }); assert.equal(partes(e), "enviado 3");
+});
+
+test("varios suministros: datos mal", async () => {
+  const e = await monta(); await e.estudio(EST, null); const mal = async (d, c = 400) => { const r = await e.crea(JEFE, d); assert.equal(r.estado, c, r.t); return r.j.error; };
+  assert.match(await mal(varios(2, { direcciones: [DIR(1), DIR(1)] })), /repetido/); assert.match(await mal(varios(2, { direcciones: [DIR(1), { ...DIR(2), cups: "x" }] })), /^Piso 2: revisa el CUPS/); await mal(varios(2, { direcciones: [DIR(1)] })); await mal(varios(51)); await mal(varios(0)); await mal(varios(2, { nif: "1" })); await mal(varios(2, { auto: false }), 409);
+  await mal(varios(2, { titular: { tipo: "autonomo", nombre: "Carmen Inventada", nif: "12345678Z" } }, i => i ? { ...pedido().tarifa, ambito: "negocio" } : pedido().tarifa)); assert.equal(e.db.prepare("SELECT count(*) n FROM solicitudes").get().n, 0);
+});
+
+test("varios suministros, firmados a distancia con un solo enlace", async () => {
+  const e = await lejos(); await e.estudio(EST, "m1"); const d = varios(2), r = await e.manda("ana@example.com", { estudio: EST, suministros: d.suministros, datos: { ...DATOS, direcciones: [{ cups: cupsDe(1) }, {}] } }); assert.equal(r.estado, 200, r.t);
+  assert.match(e.correos.at(-1).text, /el cambio de tus 2 suministros a Compañía Uno/); const v = (await e.cliente("datos", { token: r.token, cifras: "0001" })).j; assert.equal(v.suministros.length, 2); assert.equal(v.datos.direcciones[0].cups, cupsDe(1)); assert.equal(v.auto, true);
+  const { tarifa, anual, potencia, estudio, direccion, ...o } = pedido(), firma = { ...o, token: r.token, cifras: "0001", direcciones: d.direcciones, suministros: [{ nombre: "Otro" }] }; assert.equal((await e.cliente("firmar", { ...firma, direcciones: [DIR(1)] })).estado, 400); // las ofertas son las que se le enviaron, no las que diga la página
+  const f = await e.cliente("firmar", firma); assert.equal(f.estado, 201, f.t); await sube(e, f.j, 2); assert.equal(partes(e), "enviado 2"); const x = JSON.parse(e.sol(r.id).datos); assert.deepEqual(x.suministros.map(s => s.nombre), ["Piso 1", "Piso 2"]); assert.equal(x.distancia.correo, "carmen@example.com");
+});
+
+test("un estudio con varios suministros se guarda, se filtra por luz o gas y cuenta sus contratos", async () => {
+  const e = await monta(), pon = (n, energias) => e.pide(JEFE, `/panel/comparativas/${EST}`, { method: "PUT", datos: JSON.stringify({ nombre: "Carmen Inventada", oferta: "Compañía Uno, 2 suministros", anual: 200, fecha: "2026-12-29", hasta: null, energias, campos: { s: "hogar", k: "varios", compania: "Compañía Uno", tarifa: "2 suministros" }, suministros: Array.from({ length: n }, (_, i) => ({ nombre: `Piso ${i}`, entra: true, anual: 100, e: { k: i ? "gas" : "luz" } })) }) });
+  assert.equal((await pon(51)).estado, 400); const r = await pon(2); assert.ok(r.estado < 300, r.t); for (const k of ["luz", "gas", ""]) assert.match((await e.pide(JEFE, `/panel/comparativas?k=${k}`)).t, /"n":2/, k);
+  assert.equal(e.db.prepare("SELECT contratos FROM resultados WHERE ref = ?").get(EST).contratos, 2);
+});

@@ -40,17 +40,18 @@ function base64(bytes) {
 }
 const EXTENSION = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf", "image/webp": "webp", "image/heic": "heic" };
 
-// Primero el DNI y después la factura. Lo que no cabe se queda fuera y se dice
-async function documentos(env, archivos) {
-  const orden = ["dni-delante", "dni-detras", "factura"], lista = [...archivos].sort((a, b) => orden.indexOf(a.campo) - orden.indexOf(b.campo));
+// Primero el DNI y después la factura. Lo que no cabe se queda fuera y se dice. leidos: los que ya se han traído, si van en varios contratos
+async function documentos(env, archivos, leidos = null) {
+  const orden = c => ["dni-delante", "dni-detras"].indexOf(c) + 1 || 3, lista = [...archivos].sort((a, b) => orden(a.campo) - orden(b.campo));
   const van = []; let peso = 0, fuera = 0;
   for (const f of lista) {
     const mide = Math.ceil(f.bytes / 3) * 4;
     if (van.length >= MAX_DOCUMENTOS || peso + mide > MAX_BASE64) { fuera++; continue; }
-    const o = await env.ARCHIVOS.get(f.clave);
-    if (!o) throw new FalloCrm("revisar", "Falta un documento de la solicitud. No se ha enviado nada.");
+    const trae = async () => { const o = await env.ARCHIVOS.get(f.clave); return o && base64(new Uint8Array(await o.arrayBuffer())); }, dni = f.campo !== "factura" && !f.campo.startsWith("factura-");
+    const b = await (dni && leidos ? leidos[f.clave] ??= trae() : trae());
+    if (!b) throw new FalloCrm("revisar", "Falta un documento de la solicitud. No se ha enviado nada.");
     peso += mide;
-    van.push({ doc_type: f.campo === "factura" ? "invoice" : "dni", filename: `${f.campo}-${van.length + 1}.${EXTENSION[f.tipo] || "bin"}`, content_base64: base64(new Uint8Array(await o.arrayBuffer())) });
+    van.push({ doc_type: dni ? "dni" : "invoice", filename: `${dni ? f.campo : "factura"}-${van.length + 1}.${EXTENSION[f.tipo] || "bin"}`, content_base64: b });
   }
   return { van, fuera };
 }
@@ -113,15 +114,51 @@ async function creaSinMalos(env, cfg, contrato, ensayo) {
   }
 }
 
-export const encola = (env, id) => env.DB.prepare("INSERT INTO envios (solicitud, tocado) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(id, Date.now()).run();
+export async function encola(env, { id, datos }) {
+  const n = JSON.parse(datos).suministros?.length || 0, ahora = Date.now();
+  await env.DB.batch([env.DB.prepare("INSERT INTO envios (solicitud, tocado) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(id, ahora), ...n ? [env.DB.prepare("INSERT INTO envios_partes (solicitud, n, tocado) SELECT ?, value, ? FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(id, ahora, JSON.stringify(Array.from({ length: n }, (_, i) => i + 1)))] : []]);
+}
+const cuantos = n => n === 1 ? "1 documento" : `${n} documentos`;
+const notas = (ensayo, malos, fuera) => [ensayo && "Ensayo: el CRM lo da por bueno y no ha guardado nada.", malos && `El CRM no puede leer ${cuantos(malos)}: pídeselo al cliente y mándalo tú.`, fuera && `No ha cabido todo. Falta por mandar: ${cuantos(fuera)}.`].filter(Boolean).join(" ");
+
+// ---------- Varios suministros ----------
+// Uno por suministro, con su propio identificador. Van por tandas: cada visita del servidor tiene un tope de peticiones y de memoria
+const TANDA = 20, A_LA_VEZ = 2, CORTE = 20e3;
+export const partesDe = async (env, id) => (await env.DB.prepare("SELECT * FROM envios_partes WHERE solicitud = ? ORDER BY n").bind(id).all()).results;
+async function enviaPartes(env, cfg, s, archivos, ensayo, tope) {
+  const d = JSON.parse(s.datos), ini = Date.now(), leidos = {}, cola = (await partesDe(env, s.id)).filter(p => p.estado === "pendiente").slice(0, tope);
+  const una = async p => {
+    const x = d.suministros[p.n - 1], queda = (estado, motivo = "") => env.DB.prepare("UPDATE envios_partes SET estado = ?, motivo = ?, intentos = intentos + 1, tocado = ? WHERE solicitud = ? AND n = ?").bind(estado, motivo.slice(0, 300), Date.now(), s.id, p.n).run();
+    try {
+      // Con la misma tarifa pero otros precios, la del catálogo no es la que ha firmado
+      if (x.tarifa.mano) throw new FalloCrm("revisar", "Es una oferta escrita a mano: tramítala tú. No se ha enviado nada.");
+      const contrato = contratoDe({ id: `${s.id}-${p.n}`, datos: JSON.stringify({ ...d, suministros: undefined, tarifa: x.tarifa, suministro: x.suministro }) }, cfg);
+      const { van, fuera } = await documentos(env, archivos.filter(f => f.campo === `factura-${p.n}` || f.campo.startsWith("dni-")), leidos); contrato.documents = van;
+      await queda("enviado", notas(ensayo, await creaSinMalos(env, cfg, contrato, ensayo), fuera));
+    } catch (e) {
+      if (e instanceof FalloCrm) return queda(e.tipo === "rechazo" ? "rechazado" : "revisar", e.message);
+      console.error("crm: se repetirá", s.id, p.n, e.name);
+      await (p.intentos + 1 < MAX_INTENTOS ? queda("pendiente", "El CRM no ha contestado bien.") : queda("revisar", `${MAX_INTENTOS} intentos sin respuesta del CRM.`)); return "corta";
+    }
+  };
+  let corta = false; await Promise.all(Array.from({ length: A_LA_VEZ }, async () => { while (cola.length && !corta && Date.now() - ini < CORTE) if (await una(cola.shift()) === "corta") corta = true; })); // si no contesta, no se insiste con los demás
+  return { ...resume(await partesDe(env, s.id), d.suministros, ensayo), corta };
+}
+// Cómo va la solicitud entera. Solo es «rechazado» si no ha entrado ninguno: si no, se podría contratar otra vez lo que ya está dentro
+function resume(partes, l, ensayo) {
+  const de = e => partes.filter(p => p.estado === e), si = de("enviado").length, espera = de("pendiente").length, mal = [...de("rechazado"), ...de("revisar")].sort((a, b) => a.n - b.n), n = partes.length;
+  if (espera) return { estado: "pendiente", motivo: `Enviados ${n - espera} de ${n} contratos.`, sigue: 1 };
+  if (!mal.length) return { estado: "enviado", motivo: `${n} contratos, uno por suministro.${ensayo ? " Ensayo: el CRM los da por buenos y no ha guardado nada." : ""}${partes.some(p => /pídeselo|cabido/.test(p.motivo)) ? " Falta algún documento: mira cada suministro." : ""}` };
+  return { estado: de("rechazado").length === n ? "rechazado" : "revisar", motivo: `${si ? `Han entrado ${si} de ${n} contratos. ` : ""}Mira ${mal.length > 4 ? `${mal.length} suministros` : mal.map(p => l[p.n - 1].nombre).join(", ")}.` };
+}
 
 // Devuelve el estado en que queda
-export async function envia(env, id) {
+export async function envia(env, id, cupo = { n: TANDA }) {
   // Solo uno se la queda, aunque coincidan la tarea de cada hora y el botón del panel
   const mio = await env.DB.prepare("UPDATE envios SET estado = 'enviando', intentos = intentos + 1, tocado = ? WHERE solicitud = ? AND estado = 'pendiente' RETURNING intentos").bind(Date.now(), id).first();
   if (!mio) return null;
-  const queda = async (estado, motivo = "") => {
-    await env.DB.prepare("UPDATE envios SET estado = ?, motivo = ?, tocado = ? WHERE solicitud = ?").bind(estado, motivo.slice(0, 300), Date.now(), id).run();
+  const queda = async (estado, motivo = "", sigue = 0) => {
+    await env.DB.prepare("UPDATE envios SET estado = ?, motivo = ?, tocado = ?, sigue = ? WHERE solicitud = ?").bind(estado, motivo.slice(0, 300), Date.now(), sigue, id).run();
     return estado;
   };
   try {
@@ -130,13 +167,18 @@ export async function envia(env, id) {
     const s = await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ?").bind(id).first(), ensayo = s.modo !== "real";
     // Los contratos de verdad necesitan permiso expreso en la configuración
     if (!ensayo && (cfg.real !== true || env.CRM === "simulado")) throw new FalloCrm("revisar", "El CRM está en pruebas y no acepta contratos de verdad. No se ha enviado nada.");
-    const contrato = contratoDe(s, cfg), { results } = await env.DB.prepare("SELECT * FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(id).all();
+    const varios = !!JSON.parse(s.datos).suministros, contrato = varios ? null : contratoDe(s, cfg), { results } = await env.DB.prepare("SELECT * FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(id).all();
+    if (varios) {
+      const r = await enviaPartes(env, cfg, s, results, ensayo, Math.min(TANDA, cupo.n)); cupo.n -= TANDA;
+      if (r.estado === "enviado") await marcaSolicitud(env, id, "firma").catch(e => console.error("análisis", e.message));
+      return await queda(r.estado, r.motivo, r.sigue && !r.corta ? 1 : 0);
+    }
     const { van, fuera } = await documentos(env, results);
     contrato.documents = van;
-    const malos = await creaSinMalos(env, cfg, contrato, ensayo), cuantos = n => n === 1 ? "1 documento" : `${n} documentos`;
+    const malos = await creaSinMalos(env, cfg, contrato, ensayo);
     // Pedido desde un estudio: ya está enviado a firma, y el estudio también
     if (JSON.parse(s.datos).copia) await marcaSolicitud(env, id, "firma").catch(e => console.error("análisis", e.message));
-    return await queda("enviado", [ensayo && "Ensayo: el CRM lo da por bueno y no ha guardado nada.", malos && `El CRM no puede leer ${cuantos(malos)}: pídeselo al cliente y mándalo tú.`, fuera && `No ha cabido todo. Falta por mandar: ${cuantos(fuera)}.`].filter(Boolean).join(" "));
+    return await queda("enviado", notas(ensayo, malos, fuera));
   } catch (e) {
     if (e instanceof FalloCrm) return queda(e.tipo === "rechazo" ? "rechazado" : "revisar", e.message);
     console.error("crm: se repetirá", id, e.name); // sin el mensaje: podría llevar datos de la persona
@@ -149,7 +191,7 @@ export async function reintenta(env, alerta, ahora = Date.now()) {
   if (!encendido(env)) return;
   await env.DB.prepare("UPDATE envios SET estado = 'pendiente' WHERE estado = 'enviando' AND tocado < ?").bind(ahora - ATASCADO).run();
   const { results } = await env.DB.prepare("SELECT solicitud FROM envios WHERE estado = 'pendiente' AND tocado < ? ORDER BY tocado LIMIT 5").bind(ahora - ATASCADO).all(), mal = [];
-  for (const { solicitud } of results) if (["revisar", "rechazado"].includes(await envia(env, solicitud))) mal.push(solicitud);
+  const cupo = { n: TANDA }; for (const { solicitud } of results) if (cupo.n > 0 && ["revisar", "rechazado"].includes(await envia(env, solicitud, cupo))) mal.push(solicitud);
   if (mal.length) await alerta(mal);
 }
 
@@ -168,6 +210,13 @@ export async function sincroniza(env, alerta, ahora = Date.now()) {
     for (const c of json.contracts) {
       const s = SITUACION[c.status], accion = c.needs_action === true ? 1 : 0;
       if (!s) continue;
+      const [, padre, parte] = /^(.{36})-(\d{1,2})$/.exec(String(c.external_id)) || [];
+      if (parte) {
+        const p = await env.DB.prepare("UPDATE envios_partes SET situacion = ?1, accion = ?2 WHERE solicitud = ?3 AND n = ?4 AND (situacion <> ?1 OR accion <> ?2) RETURNING n").bind(s, accion, padre, +parte).first(); if (!p) continue;
+        // En el resumen, lo común a todos los que ya han contestado
+        await env.DB.prepare("UPDATE envios SET (situacion, accion) = (SELECT CASE WHEN count(DISTINCT situacion) > 1 THEN 'Según el suministro' ELSE max(situacion) END, max(accion) FROM envios_partes WHERE solicitud = ?1 AND situacion <> '') WHERE solicitud = ?1").bind(padre).run();
+        if ((accion || c.status === "incident" || c.status === "rejected") && !mal.includes(padre)) mal.push(padre); continue;
+      }
       const cambia = await env.DB.prepare("UPDATE envios SET situacion = ?1, accion = ?2 WHERE solicitud = ?3 AND (situacion <> ?1 OR accion <> ?2) RETURNING solicitud").bind(s, accion, String(c.external_id)).first();
       if (cambia && (accion || c.status === "incident" || c.status === "rejected")) mal.push(cambia.solicitud);
     }
@@ -184,6 +233,8 @@ export const envioDe = (env, id) => env.DB.prepare("SELECT * FROM envios WHERE s
 const TEXTO = { pendiente: "Esperando al CRM", enviando: "Enviando al CRM", enviado: "Enviado al CRM", rechazado: "Rechazado por el CRM", revisar: "Revisar envío al CRM" };
 export const textoEnvio = e => e.situacion ? `CRM: ${e.situacion}` : TEXTO[e.estado];
 
+export const estadoParte = p => [textoEnvio(p), p.accion || ["rechazado", "revisar"].includes(p.estado) ? "ro" : p.estado === "enviado" ? "ve" : "gr"];
+
 export function panelEnvio(e, botones = true) {
   if (!e) return "";
   const b = (accion, texto, c = "") => `<form method="post" action="/panel/${esc(e.solicitud)}/${accion}"><button class="${c}">${texto}</button></form>`;
@@ -192,7 +243,8 @@ export function panelEnvio(e, botones = true) {
 }
 
 export async function accionEnvio(env, id, accion) {
-  if (accion === "crm-dentro") return env.DB.prepare("UPDATE envios SET estado = 'enviado', motivo = 'Marcado a mano.', tocado = ? WHERE solicitud = ? AND estado IN ('rechazado', 'revisar')").bind(Date.now(), id).run();
+  if (accion === "crm-dentro") { await env.DB.prepare("UPDATE envios_partes SET estado = 'enviado', motivo = 'Marcado a mano.', tocado = ? WHERE solicitud = ? AND estado IN ('rechazado', 'revisar')").bind(Date.now(), id).run(); return env.DB.prepare("UPDATE envios SET estado = 'enviado', motivo = 'Marcado a mano.', tocado = ? WHERE solicitud = ? AND estado IN ('rechazado', 'revisar')").bind(Date.now(), id).run(); }
+  await env.DB.prepare("UPDATE envios_partes SET estado = 'pendiente', intentos = 0, motivo = '', tocado = ? WHERE solicitud = ? AND estado IN ('rechazado', 'revisar')").bind(Date.now(), id).run();
   await env.DB.prepare("UPDATE envios SET estado = 'pendiente', intentos = 0, motivo = '', tocado = ? WHERE solicitud = ? AND estado IN ('rechazado', 'revisar')").bind(Date.now(), id).run();
   return envia(env, id);
 }

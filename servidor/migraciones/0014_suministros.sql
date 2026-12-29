@@ -12,3 +12,5 @@ CREATE TABLE envios_partes (
   accion INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (solicitud, n)
 ) WITHOUT ROWID;
+-- 1 si quedan contratos de esta solicitud para la siguiente tanda
+ALTER TABLE envios ADD COLUMN sigue INTEGER NOT NULL DEFAULT 0;

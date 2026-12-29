@@ -2,16 +2,16 @@
 // Nada sale hacia la compañía ni hacia el CRM hasta que el cliente firma. Entonces sigue el mismo camino que cualquier contrato.
 import { resultadoDe } from "./analisis.js";
 import { enviaFirma } from "./correo.js";
-import { cupsValido, vaAlCrm } from "./crm.js";
+import { cupsValido, idTarifa, ofertas, vaAlCrm } from "./crm.js";
 import { deQuien, suyo } from "./equipo.js";
 import { abierto, borra, cifValido, CORREO, contratoDe, contratoYa, Fallo, huella, ibanValido, json, nifValido } from "./index.js";
 import { cpValido } from "./lugar.js";
 import { et, esc, fecha } from "./pagina.js";
-import { tarifaDeEstudio } from "./tarifa.js";
+import { fuentes, tarifaDeEstudio, tituloVarios } from "./tarifa.js";
 
 const HORA = 3600e3, INTENTOS = 5, VECES = 5;
 export const PLAZO = 72 * HORA; // como la duración de la oferta: 3 días
-const cuerpo = async req => { if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande."); const e = await req.json().catch(() => null); if (!e || typeof e !== "object") throw new Fallo(400, "Solicitud no válida."); return e; };
+const cuerpo = async req => { if (!(Number(req.headers.get("content-length")) <= 550000)) throw new Fallo(413, "Solicitud demasiado grande."); const e = await req.json().catch(() => null); if (!e || typeof e !== "object") throw new Fallo(400, "Solicitud no válida."); return e; };
 // Cómo está un enlace, mirando también el reloj y los intentos
 export const estadoDe = (f, ahora = Date.now()) => f.estado !== "enviado" ? f.estado : f.caduca <= ahora ? "caducado" : f.intentos >= INTENTOS ? "bloqueado" : "enviado";
 const ESTADO = { enviado: ["Esperando la firma", "am"], firmado: ["Firmado", "ve"], caducado: ["Caducado", "gr"], bloqueado: ["Bloqueado", "ro"], anulado: ["Anulado", "gr"] };
@@ -25,6 +25,23 @@ function previoDe(e, negocio) {
   if (!CORREO.test(p.correo)) throw new Fallo(400, "Revisa el correo.");
   if (!/^[67]\d{8}$/.test(p.telefono)) throw new Fallo(400, "Revisa el móvil.");
   for (const [k, vale, n] of [["nif", p.tipo === "sociedad" ? cifValido : nifValido, p.tipo === "sociedad" ? "CIF" : "DNI"], ["firmanteNif", nifValido, "DNI del representante"], ["iban", ibanValido, "IBAN"], ["cups", cupsValido, "CUPS"], ["cp", cpValido, "código postal"]]) if (p[k] && !vale(p[k])) throw new Fallo(400, `Revisa el ${n}, o déjalo en blanco.`);
+  return p;
+}
+// Con varios suministros, la oferta y lo que ya sabe de cada uno
+async function suministrosDe(env, origen, e) {
+  const l = e.suministros, di = e.datos?.direcciones; if (!Array.isArray(l) || !l.length || l.length > 50 || !Array.isArray(di) || di.length !== l.length) throw new Fallo(400, "Revisa los suministros.");
+  const de = await fuentes(env, origen), sale = [];
+  for (const [i, s] of l.entries()) {
+    const tarifa = await tarifaDeEstudio(env, origen, s?.tarifa, s?.anual, undefined, de); if (!tarifa || tarifa.ambito !== (sale[0]?.tarifa ?? tarifa).ambito) throw new Fallo(409, "Los precios de alguna oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
+    const nombre = String(s.nombre ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) || `Suministro ${i + 1}`; let d;
+    try { d = direccionDe(di[i] || {}); } catch (x) { throw x instanceof Fallo ? new Fallo(400, `${nombre}: ${x.message[0].toLowerCase()}${x.message.slice(1)}`) : x; }
+    sale.push({ nombre, tarifa, anual: tarifa.anual, potencia: s.potencia === "mas10" ? "mas10" : "hasta10", direccion: d });
+  }
+  return sale;
+}
+function direccionDe(e) {
+  const p = {}; for (const [k, max] of [["cups", 22], ["calle", 150], ["numero", 20], ["piso", 20], ["cp", 5], ["municipio", 80]]) { p[k] = typeof e[k] === "string" ? e[k].replace(/[\u0000-\u001f\u007f]/g, " ").trim() : ""; if (p[k].length > max) throw new Fallo(400, `Revisa el dato: ${k}.`); }
+  if (p.cups && !cupsValido(p.cups)) throw new Fallo(400, "Revisa el CUPS, o déjalo en blanco."); if (p.cp && !cpValido(p.cp)) throw new Fallo(400, "Revisa el código postal, o déjalo en blanco.");
   return p;
 }
 const paraPanel = f => f && { id: f.solicitud, estado: estadoDe(f), nombre: f.nombre, correo: f.correo, enviada: f.enviada, caduca: f.caduca, abierta: f.abierta, prueba: f.modo === "prueba" };
@@ -41,11 +58,11 @@ export async function enlaces(req, env, url, p, y) {
     const e = await cuerpo(req), c = await env.DB.prepare(`SELECT id, canal, json_extract(datos, '$.campos.solicitud') sol FROM comparativas WHERE id = ? AND ${suyo(y, "canal")}`).bind(String(e.estudio), y.v).first();
     if (!c) throw new Fallo(404, "Este estudio ya no está. Vuelve a guardarlo.");
     const { ya, sigue } = await contratoYa(env, c); if (sigue) return json({ error: "Este cliente ya tiene un contrato pedido.", ir: `/panel/${ya.id}` }, 409);
-    const tarifa = await tarifaDeEstudio(env, url.origin, e.tarifa, e.anual); if (!tarifa) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
+    const varios = e.suministros ? await suministrosDe(env, url.origin, e) : null, tarifa = varios ? varios[0].tarifa : await tarifaDeEstudio(env, url.origin, e.tarifa, e.anual); if (!tarifa) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
     const datos = previoDe(e.datos || {}, tarifa.ambito === "negocio"), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID(), ahora = Date.now();
-    const previo = { datos, tarifa, anual: tarifa.anual, potencia: e.potencia === "mas10" ? "mas10" : "hasta10", estudio: (await resultadoDe(env, c.id))?.id, via: ya ? JSON.parse(ya.datos).via : { origen: "panel" }, tiene: [] };
+    const previo = { datos, ...varios ? { suministros: varios } : { tarifa, anual: tarifa.anual, potencia: e.potencia === "mas10" ? "mas10" : "hasta10" }, estudio: (await resultadoDe(env, c.id))?.id, via: ya ? JSON.parse(ya.datos).via : { origen: "panel" }, tiene: [] };
     await env.DB.batch([env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos, canal) VALUES (?, 'contrato', ?, ?, ?, '{}', ?)").bind(id, env.MODO, ahora, await huella(token), c.canal),
-      env.DB.prepare("INSERT INTO firmas (solicitud, modo, canal, copia, nombre, correo, oferta, creada, caduca, previo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, env.MODO, c.canal, c.id, datos.nombre, datos.correo, `${tarifa.datos.compania}, ${tarifa.datos.tarifa}`, ahora, ahora + PLAZO, JSON.stringify(previo))]);
+      env.DB.prepare("INSERT INTO firmas (solicitud, modo, canal, copia, nombre, correo, oferta, creada, caduca, previo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, env.MODO, c.canal, c.id, datos.nombre, datos.correo, varios ? tituloVarios(varios) : `${tarifa.datos.compania}, ${tarifa.datos.tarifa}`, ahora, ahora + PLAZO, JSON.stringify(previo))]);
     return json({ id, token }, 201); // para subir los documentos que ya tenga
   }
   const f = await env.DB.prepare(`SELECT * FROM firmas WHERE solicitud = ? AND ${suyo(y, "canal")}`).bind(p[0], y.v).first(), form = /form/.test(req.headers.get("content-type") || "");
@@ -58,7 +75,7 @@ export async function enlaces(req, env, url, p, y) {
   // Cada envío lleva un enlace nuevo: el anterior deja de valer
   const token = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", ""), ahora = Date.now(), previo = JSON.parse(f.previo), firma = JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = ?").bind(`firma:${f.canal || ""}`).first())?.valor || "{}");
   if (f.estado === "preparando") previo.tiene = (await env.DB.prepare("SELECT DISTINCT campo FROM archivos WHERE solicitud = ? AND tipo <> ''").bind(f.solicitud).all()).results.map(r => r.campo);
-  try { await enviaFirma(env, { ...f, caduca: ahora + PLAZO, enlace: `${env.WEB}/firma#${token}`, energia: previo.tarifa.energia, de: firma.gestor || "", falta: previo.tiene }); }
+  try { await enviaFirma(env, { ...f, caduca: ahora + PLAZO, enlace: `${env.WEB}/firma#${token}`, energia: previo.tarifa?.energia, suministros: previo.suministros?.map(s => s.tarifa.energia), de: firma.gestor || "", falta: previo.tiene }); }
   catch (x) { console.error("correo de firma", x.message); if (form) return fin(); throw new Fallo(502, "No ha salido el correo. Inténtalo dentro de unos minutos."); }
   await env.DB.prepare("UPDATE firmas SET estado = 'enviado', token = ?, enviada = ?, caduca = ?, intentos = 0, veces = veces + 1, previo = ? WHERE solicitud = ?").bind(await huella(token), ahora, ahora + PLAZO, JSON.stringify(previo), f.solicitud).run();
   // Un solo enlace vivo por estudio
@@ -89,10 +106,11 @@ export async function firmaCliente(req, env, url, p) {
   if (!n) throw new Fallo(410, CIERRE.bloqueado, "cerrado");
   if (String(e.cifras) !== v.datos.telefono.slice(-4)) { const q = INTENTOS - n.intentos; if (!q) throw new Fallo(410, CIERRE.bloqueado, "cerrado"); throw new Fallo(403, `No coincide con el móvil que nos diste. Te ${q === 1 ? "queda 1 intento" : `quedan ${q} intentos`}.`); }
   await env.DB.prepare("UPDATE firmas SET intentos = 0, abierta = coalesce(abierta, ?) WHERE solicitud = ?").bind(Date.now(), f.solicitud).run();
-  const t = v.tarifa, crm = await vaAlCrm(env, t);
-  if (p[0] === "datos") return json({ datos: v.datos, negocio: t.ambito === "negocio", oferta: f.oferta, energia: t.energia, anual: v.anual || null, auto: crm, tiene: v.tiene, prueba: f.modo === "prueba" });
-  const d = await contratoDe(env, url.origin, { ...e, tarifa: { ...t, mesPrecio: t.datos.mesPrecio }, anual: v.anual, potencia: v.potencia });
-  if (!t.mano && d.tarifa.mano) throw new Fallo(409, "Los precios de esta oferta han cambiado desde que te la enviamos. No se ha enviado nada: pide un estudio nuevo.");
+  const l = v.suministros, t = v.tarifa ?? l[0].tarifa, van = l && await ofertas(env), crm = l ? l.some(s => !s.tarifa.mano && van.includes(idTarifa(s.tarifa))) : await vaAlCrm(env, t);
+  if (p[0] === "datos") return json({ datos: l ? { ...v.datos, direcciones: l.map(s => s.direccion) } : v.datos, ...l ? { suministros: l.map(s => ({ nombre: s.nombre, energia: s.tarifa.energia, compania: s.tarifa.datos.compania, tarifa: s.tarifa.datos.tarifa, anual: s.anual || null })) } : {}, negocio: t.ambito === "negocio", oferta: f.oferta, energia: t.energia, anual: v.anual || null, auto: crm, tiene: v.tiene, prueba: f.modo === "prueba" });
+  const de = x => ({ tarifa: { ...x.tarifa, mesPrecio: x.tarifa.datos.mesPrecio }, anual: x.anual, potencia: x.potencia });
+  const d = await contratoDe(env, url.origin, l ? { ...e, suministros: l.map(s => ({ nombre: s.nombre, ...de(s) })) } : { ...e, suministros: undefined, ...de(v) });
+  if (l ? l.some((s, i) => !s.tarifa.mano && d.suministros[i].tarifa.mano) : !t.mano && d.tarifa.mano) throw new Fallo(409, "Los precios de esta oferta han cambiado desde que te la enviamos. No se ha enviado nada: pide un estudio nuevo.");
   const token = crypto.randomUUID() + crypto.randomUUID(), ahora = Date.now();
   Object.assign(d, { copia: f.copia, estudio: v.estudio, via: v.via, distancia: { correo: f.correo, enviada: f.enviada, firmada: ahora } });
   // Si lo intentó antes y se cortó, se quitan los documentos que subió entonces

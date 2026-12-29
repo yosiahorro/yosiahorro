@@ -1,11 +1,11 @@
 // Cuarto paso del estudio: el contrato del cliente. Firma aquí mismo, o se le envía un enlace para que firme en su aparato (servidor/firma.js).
 // El formulario es /contrato.js, el mismo que ve el cliente. Nada de esto se guarda en la copia del estudio ni en el navegador.
-import { DATOS, DOCUMENTOS, el, FIRMA, formulario, manda, nombraOferta, pide, sube, termina } from "/contrato.js";
+import { DATOS, DATOS_VARIOS, DOCUMENTOS, el, FIRMA, formulario, manda, nombraOferta, pide, sube, termina } from "/contrato.js";
 
 const CADUCADO = "Tu acceso ha caducado. Entra en el panel en otra pestaña y vuelve a pulsar: lo escrito sigue aquí.";
-const FORMA = `<p class="av" id="c-prueba" hidden><b>Estamos en pruebas: usa datos inventados.</b> El CRM comprueba el contrato, pero no lo guarda ni lo tramita.</p><p class="ofe"><b data-oferta></b><span id="c-auto"></span></p><div id="c-hay" class="hay" hidden></div>
+const FORMA = l => `<p class="av" id="c-prueba" hidden><b>Estamos en pruebas: usa datos inventados.</b> El CRM comprueba el contrato, pero no lo guarda ni lo tramita.</p><p class="ofe"><b data-oferta></b><span id="c-auto"></span></p><div id="c-hay" class="hay" hidden></div>
 <h2>¿Cómo firma el cliente?</h2><div class="seg" id="c-como"><label><input type="radio" name="c-como" value="aqui" checked><span>Firmar aquí</span></label><label><input type="radio" name="c-como" value="enviar"><span>Enviar para firmar</span></label></div><p class="s" id="c-tcomo" style="margin-top:10px"></p>
-${DATOS}${DOCUMENTOS}<div id="c-zona"><h2>La firma del cliente</h2><p class="s" style="margin:-6px 0 12px">Pásale la pantalla para que lo lea y firme. Tiene que firmar el titular<span class="emp">, o su representante</span>.</p>${FIRMA}</div>
+${l ? DATOS_VARIOS(l) : DATOS + DOCUMENTOS}<div id="c-zona"><h2>La firma del cliente</h2><p class="s" style="margin:-6px 0 12px">Pásale la pantalla para que lo lea y firme. Tiene que firmar el titular<span class="emp">, o su representante</span>.</p>${FIRMA}</div>
 <p class="err" id="c-e" role="alert"></p><div class="pie2"><button type="button" id="c-atras">Atrás</button><button class="p" id="c-envia"></button></div><p class="s" style="margin-top:14px" id="c-plazo"></p>`;
 
 let D = null, F = null, caja = null, vuelta = 0;
@@ -16,7 +16,7 @@ function como() {
   $("plazo").textContent = l ? "El enlace vale 3 días y sirve para una sola firma. Hasta que el cliente firme no se envía nada al CRM ni a la compañía." : "Los datos y los documentos se guardan con la solicitud y se borran a los 60 días.";
 }
 function monta() {
-  caja.innerHTML = FORMA; vuelta++; F = formulario(caja, { negocio: D.negocio }); F.pon(D.contacto); for (const r of caja.querySelectorAll("[name=c-como]")) r.addEventListener("change", como); como();
+  caja.innerHTML = FORMA(D.suministros); vuelta++; F = formulario(caja, { negocio: D.negocio, suministros: D.suministros }); F.pon(D.contacto); for (const r of caja.querySelectorAll("[name=c-como]")) r.addEventListener("change", como); como();
   $("atras").onclick = () => D.atras(); caja.onsubmit = e => { e.preventDefault(); envia(); };
 }
 // Si ya se le ha enviado un enlace, se ve cómo va antes de rellenar nada
@@ -28,9 +28,13 @@ async function mira() {
 // d: { clave, estudio, negocio, nombre, oferta, auto, prueba, contacto, datos(), guarda(), atras(), hecho(id), nuevo() }. Si es el mismo estudio, se conserva lo escrito
 export function abreContrato(donde, d) {
   const antes = D; D = d; caja = donde;
-  if (antes?.clave !== d.clave || !$("auto")) monta(); else if (antes.oferta !== d.oferta && F.firmado()) { F.borraFirma(); $("ok").checked = false; $("e").textContent = "La autorización nombra la oferta. Como ha cambiado, el cliente tiene que firmar otra vez."; }
+  const l = d.suministros?.map(s => s.nombre) || [], l0 = antes?.suministros?.map(s => s.nombre) || [];
+  if (antes?.clave !== d.clave || !$("auto")) monta();
+  else if (l.join("|") !== l0.join("|") || JSON.stringify(d.suministros) !== JSON.stringify(antes.suministros)) { // ha cambiado algún suministro: se conserva lo del titular y lo de los que siguen
+    const b = F.borrador(), a = F.archivos(), de = l.map((n, i) => l0.length ? l0.indexOf(n) : i ? -1 : 0), uno = b.direcciones || [b], modo = lejos() ? "enviar" : "aqui"; monta(); F.pon({ ...b, ...uno[0] && !d.suministros ? uno[0] : {}, direcciones: de.map(i => uno[i]) }); F.ponArchivos({ ...a, facturas: d.suministros ? de.map(i => a.facturas[i]) : [a.facturas[0]] }); caja.querySelector(`[name=c-como][value=${modo}]`).checked = true; como();
+  } else if (antes.oferta !== d.oferta && F.firmado()) { F.borraFirma(); $("ok").checked = false; $("e").textContent = "La autorización nombra la oferta. Como ha cambiado, el cliente tiene que firmar otra vez."; }
   $("prueba").hidden = !d.prueba; nombraOferta(caja, d.oferta); $("emptexto").hidden = !d.auto;
-  $("auto").textContent = d.auto ? "Cuando firme, el contrato va solo al CRM." : "Esta oferta no puede ir sola al CRM. Cuando firme, queda en Solicitudes para tramitarla a mano."; F.tipos(); mira();
+  $("auto").textContent = d.suministros ? `Firma una sola vez y sale un contrato por suministro. ${!d.auto ? "Estas ofertas no pueden ir solas al CRM: cuando firme, quedan en Solicitudes para tramitarlas a mano." : d.solos < l.length ? `${d.solos} de ${l.length} van solos al CRM. El resto queda en Solicitudes, para tramitarlo a mano.` : "Cuando firme, van solos al CRM."}` : d.auto ? "Cuando firme, el contrato va solo al CRM." : "Esta oferta no puede ir sola al CRM. Cuando firme, queda en Solicitudes para tramitarla a mano."; F.tipos(); mira();
 }
 export const olvidaContrato = () => { D = null; vuelta++; if (caja) caja.innerHTML = ""; };
 
@@ -51,7 +55,7 @@ function acaba(titulo, texto, d, ir, tir) {
 function enviado(d, correo, r) { vuelta++; acaba(`Enviado a ${d.nombre}`, r.prueba ? `Como estamos en pruebas, el correo ha llegado al buzón de YoSíAhorro y no a ${correo}. Ábrelo y firma como si fueras el cliente.` : `Le ha llegado un correo a ${correo}. Tiene hasta el ${dia(r.caduca)} para firmar. Te avisaremos cuando firme.`, d, "/panel/solicitudes#firmas", "Ver cómo va"); }
 // Se borra lo escrito y se espera a saber qué dice el CRM
 async function fin(id, d) {
-  const yo = ++vuelta, e = acaba(`Contrato pedido para ${d.nombre}`, d.auto ? "Esperando la respuesta del CRM…" : "Está en Solicitudes, para tramitarlo a mano.", d, `/panel/${id}`, "Ver la solicitud");
-  for (let i = 0; d.auto && i < 12 && yo === vuelta; i++) { await new Promise(r => setTimeout(r, 1500 + i * 400)); const x = await pide(`/panel/contratar/${id}`).catch(() => null); if (x?.ya && yo === vuelta) { e.textContent = x.texto; e.className = x.bien ? "bien" : "av"; return; } }
+  const yo = ++vuelta, e = acaba(d.suministros?.length > 1 ? `${d.suministros.length} contratos pedidos para ${d.nombre}` : `Contrato pedido para ${d.nombre}`, d.auto ? "Esperando la respuesta del CRM…" : "Está en Solicitudes, para tramitarlo a mano.", d, `/panel/${id}`, "Ver la solicitud");
+  for (let i = 0; d.auto && i < (d.suministros ? 40 : 12) && yo === vuelta; i++) { await new Promise(r => setTimeout(r, Math.min(1500 + i * 400, 4000))); const x = await pide(`/panel/contratar/${id}`).catch(() => null); if (x?.texto && !x.ya && d.suministros && yo === vuelta) e.textContent = x.texto; if (x?.ya && yo === vuelta) { e.textContent = x.texto; e.className = x.bien ? "bien" : "av"; return; } }
   if (d.auto && yo === vuelta) e.textContent = "El CRM todavía no ha contestado. Lo seguimos intentando solos y verás el resultado en la solicitud.";
 }

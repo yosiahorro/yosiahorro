@@ -23,11 +23,13 @@ export function buscaTarifa(publicadas, e, hoy = hoyES()) {
 }
 
 // La oferta de un estudio. Si está en las tarifas del panel o de la web con los mismos precios, vale esa. Si no, es una escrita a mano y no va sola al CRM
-export async function tarifaDeEstudio(env, origen, e, anual, hoy = hoyES()) {
+export const fuentes = (env, origen) => Promise.all([env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'tarifas:panel'").first().then(r => JSON.parse(r?.valor || "{}")), env.ASSETS.fetch(`${origen}/tarifas.json`).then(r => r.json())]);
+// de: las tarifas ya leídas, cuando se miran varias
+export async function tarifaDeEstudio(env, origen, e, anual, hoy = hoyES(), de = null) {
   const x = e?.datos, n = (v, max) => typeof v === "number" && v >= 0 && v <= max, precio = v => v === undefined || n(v, 5000) || (Array.isArray(v) && v.length > 0 && v.length <= 6 && v.every(y => n(y, 5000))), txt = (v, max) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
   const luz = e?.energia !== "gas", o = x && { compania: txt(x.compania, 40), tarifa: txt(x.tarifa, 60), factura: txt(x.factura, 40), duracion: x.duracion, permanencia: x.permanencia, consumo: x.consumo, ...(luz ? { potencia: x.potencia } : { fijo: x.fijo }) };
   if (!o?.compania || !n(o.duracion, 60) || !n(o.permanencia, 60) || ![o.consumo, luz ? o.potencia : o.fijo].every(v => v !== undefined && precio(v)) || Array.isArray(o.consumo) !== luz || (luz ? !Array.isArray(o.potencia) || o.potencia.length < 2 : Array.isArray(o.fijo))) return null;
-  const negocio = e.ambito === "negocio", energia = luz ? "luz" : "gas", peaje = /^(2\.0TD|3\.0TD|6\.1TD|RL\.[1-5])$/.test(e.peaje) ? e.peaje : "", [panel, web] = await Promise.all([env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'tarifas:panel'").first().then(r => JSON.parse(r?.valor || "{}")), env.ASSETS.fetch(`${origen}/tarifas.json`).then(r => r.json())]);
+  const negocio = e.ambito === "negocio", energia = luz ? "luz" : "gas", peaje = /^(2\.0TD|3\.0TD|6\.1TD|RL\.[1-5])$/.test(e.peaje) ? e.peaje : "", [panel, web] = await (de || fuentes(env, origen));
   const lista = negocio ? panel.negocio?.[luz ? { "2.0TD": "luz2", "3.0TD": "luz3", "6.1TD": "luz6" }[peaje] : "gas"] || [] : [...panel[energia] || [], ...web[energia] || []], plano = v => [v.potencia ?? v.fijo, v.consumo].flat(), a = plano(o);
   const suya = e.mano === true ? null : lista.find(t => slug(t) === slug(o) && (!t.peaje || t.peaje === peaje) && (!t.hasta || t.hasta >= hoy) && plano(t).length === a.length && plano(t).every((v, i) => Math.abs(v - a[i]) < 1e-9));
   const { mes, motivo, comentario, aviso, ...datos } = suya || { ...o, ...(o.duracion ? {} : { variable: true, ...(/^\d{4}-\d\d$/.test(e.mesPrecio) ? { mesPrecio: e.mesPrecio } : {}) }) }, r = v => Math.round(v * 100) / 100;
@@ -35,6 +37,9 @@ export async function tarifaDeEstudio(env, origen, e, anual, hoy = hoyES()) {
 }
 
 export const titulo = t => `${t.energia === "luz" ? "Luz" : "Gas"}${t.ambito === "negocio" ? " negocio" : ""}${t.peaje ? " " + t.peaje : ""}: ${t.datos.compania}, ${t.datos.tarifa}`;
+
+// Un contrato con varios suministros: «7 suministros con Compañía Uno»
+export const tituloVarios = l => { const c = [...new Set(l.map(s => s.tarifa.datos.compania))]; return `${l.length === 1 ? "1 suministro" : `${l.length} suministros`} con ${c.length > 3 ? `${c.length} compañías` : c.join(", ").replace(/, ([^,]*)$/, " y $1")}`; };
 
 // Pares [nombre, valor] para el correo y el panel
 export function detalle(t) {

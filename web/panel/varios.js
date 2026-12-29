@@ -100,6 +100,8 @@ export function creaVarios(h, Falta) {
   return { hay, calcula, total, dibuja, fuera, viendo: () => viendo, cierra: () => { viendo = false; }, repasa: () => { todo = true; }, vacia: () => { L = []; i = 0; comp = ""; fija = viendo = todo = quedoQuieto = false; cias = []; },
     propia: () => { if (hay()) act().propia = true; }, ajena: () => { if (hay()) act().propia = false; },
     falta: () => { mide(act()); const j = [i, ...L.keys()].find(j => !L[j].fuera && L[j].falta) ?? -1; return j < 0 ? null : { j, x: L[j].falta }; }, va: j => { va(j); }, incluidos: () => L.filter(s => estado(s) === "si"),
+    // Pasa por cada uno de los que entran, con lo suyo en el formulario
+    cada: f => { act().e = h.foto(); const l = L.filter(s => estado(s) === "si").map(s => { h.pon(s.e); return f(s); }); h.pon(act().e); return l; },
     copia: () => ({ comp, fija, lista: L.map(s => ({ nombre: s.nombre, ...s.propia ? { propia: true } : {}, ...s.fuera ? { fuera: true } : {}, entra: estado(s) === "si", anual: s.d ? Math.round(s.d.anual) : 0, e: Object.fromEntries(Object.entries(s.e).filter(([, v]) => v !== "" && v != null)) })) }),
     abre: (l, c) => { L = l.map(s => ({ nombre: s.nombre, propia: !!s.propia, fuera: !!s.fuera, e: s.e })); i = 0; comp = c.comp || ""; fija = c.fija === "1"; todo = true; quedoQuieto = false; h.pon(act().e); } };
 }

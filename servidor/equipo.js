@@ -135,7 +135,7 @@ export async function panelEquipo(req, env, url, p, y) {
   const ocupado = async (d, id) => jefes(env).includes(d.correo) || !!await env.DB.prepare("SELECT 1 FROM miembros WHERE correo = ? AND id <> ?").bind(d.correo, id).first();
 
   if (!p.length) {
-    const { results } = await env.DB.prepare(`SELECT canal, sum(sin) sin, sum(firma) firma, sum(si) si FROM (SELECT canal, 1 sin, 0 firma, 0 si FROM solicitudes WHERE estado = 'nueva' UNION ALL SELECT canal, 0, resultado = 'firma', resultado = 'contratado' FROM resultados WHERE resultado IN ('firma', 'contratado') AND doble = 0 GROUP BY canal, grupo) WHERE ${suyo(y, "canal")} GROUP BY canal`).bind(y.v).all();
+    const { results } = await env.DB.prepare(`SELECT canal, sum(sin) sin, sum(firma) firma, sum(si) si FROM (SELECT canal, 1 sin, 0 firma, 0 si FROM solicitudes WHERE estado = 'nueva' UNION ALL SELECT canal, 0, resultado = 'firma', sum(CASE resultado WHEN 'contratado' THEN contratos ELSE 0 END) FROM resultados WHERE resultado IN ('firma', 'contratado') AND doble = 0 GROUP BY canal, grupo) WHERE ${suyo(y, "canal")} GROUP BY canal`).bind(y.v).all();
     const de = new Map(results.map(r => [r.canal, r])), todos = orden(y, y.id), l = todos.filter(x => x.m.estado !== "pedido"), pide = todos.filter(x => x.m.estado === "pedido"), hay = [...y.todos.values()].some(m => m.inventado), total = k => results.reduce((s, r) => s + r[k], 0);
     const b = (m, que, t, c = "") => `<form method="post" action="/panel/equipo/${m.id}/${que}"><button class="${c}">${t}</button></form>`, inv = m => m.inventado ? ` ${et("Inventado", "gr")}` : "";
     // Las cifras de cada uno son solo suyas. El enlace enseña lo suyo y lo de su gente
