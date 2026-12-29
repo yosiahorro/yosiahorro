@@ -70,8 +70,8 @@ button.ens{background:#1fe082;border-color:#1fe082;color:#052a1b}#tira .dos{disp
 <p id="deson" hidden></p>
 <section class="paso" id="paso1"><h2>¿Para quién es?</h2><div id="eleg"><div class="seg"><label><input type="radio" name="s" value="hogar" checked><span>Hogar</span></label><label><input type="radio" name="s" value="negocio"><span>Negocio</span></label></div>
 </div>
-<div id="tipo1"><div id="tsum"><div class="seg"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
-<div class="g"><label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, más de 15 kW</option><option value="2">2.0TD, hasta 15 kW</option><option value="6">6.1TD, alta tensión</option></select></label></div></div></div>
+<div id="tipo1"><div id="tsum"><div class="seg tps" role="radiogroup" aria-label="Tipo de factura"><label><input type="radio" name="tp" value="2" checked><span>Luz 2.0TD<small>Hasta 15 kW</small></span></label><label><input type="radio" name="tp" value="3"><span>Luz 3.0TD<small>Más de 15 kW</small></span></label><label><input type="radio" name="tp" value="6"><span>Luz 6.1TD<small>Alta tensión</small></span></label><label><input type="radio" name="tp" value="gas"><span>Gas<small>RL.1 a RL.5</small></span></label></div><p class="s" id="ntp" role="status" style="margin-top:10px" hidden></p><div hidden><div class="seg"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
+<select id="peaje"><option value="2">2.0TD</option><option value="3">3.0TD</option><option value="6">6.1TD</option></select></div></div></div>
 <div class="g" style="margin-top:22px"><label class="w"><span id="tn">Nombre del cliente</span><input id="nombre" maxlength="60"></label></div>
 <p style="margin-top:20px"><button type="button" class="lk" id="ej">Rellenar con un ejemplo</button></p></section>
 

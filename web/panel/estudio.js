@@ -148,8 +148,9 @@ function elige(id) {
   if (id === "*") $("ajuste").open = true;
 }
 function tipo() {
+  if (!neg()) $("peaje").value = "2"; $("ntp").hidden = true; document.querySelector(`[name=tp][value="${k() === "gas" ? "gas" : $("peaje").value}"]`).checked = true; // los botones enseñan lo que hay en k y en peaje
   const l = k() === "luz", n = neg(), t = seis(), u = $("uno").checked, ve = (c, si) => todos(c).forEach(e => e.hidden = !si);
-  ve(".luz", l && !t); ve(".tres", t); ve(".gas", !l); ve(".negl", n && l); ve(".negg", n && !l); if (l && !t) ve(".c23", !u);
+  ve(".luz", l && !t); ve(".tres", t); ve(".gas", !l); ve(".negg", n && !l); if (l && !t) ve(".c23", !u);
   $("bc1").className = `${u ? "w" : "t"} luz`; $("tc1").textContent = u ? "Consumo total (kWh)" : "Consumo P1 (kWh)"; $("tip").textContent = l ? "Importe de potencia (€)" : "Importe del término fijo (€)"; $("tn").textContent = n ? "Nombre del negocio" : "Nombre del cliente";
 }
 function zonaLogo() {
@@ -374,12 +375,19 @@ try { $("comparte").hidden = !navigator.canShare?.({ files: [new File(["x"], "x.
 
 $("f").addEventListener("input", e => {
   if (e.target.id !== "gestor" && e.target.id !== "telefono" && e.target.id !== "logo") { abierta = null; sucio = true; $("tit").textContent = "Nuevo estudio"; } $("ep").hidden = true;
-  if (["k", "s"].includes(e.target.name) || ["logo", "peaje", "rl"].includes(e.target.id)) return;
+  if (["tp", "s"].includes(e.target.name) || ["logo", "peaje", "rl"].includes(e.target.id)) return;
   if (e.target.closest("#ajuste")) { V.propia(); aMano = elegida !== "*"; elegida ??= "*"; }
   if (e.target.id === "gestor" || e.target.id === "telefono") guardaFirma();
   luego();
 });
-$("f").addEventListener("change", e => { if (["k", "s"].includes(e.target.name) || e.target.id === "peaje") { $("rl").value = ""; elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; V.ajena(); if (e.target.name === "s") V.repasa(); tipo(); pinta(); } if (e.target.id === "rl") pinta(); });
+// En hogar solo hay 2.0TD y gas: al elegir 3.0TD o 6.1TD pasa a negocio, y se dice
+function tipoElegido(e) {
+  const pon = s => { document.querySelector(`[name=s][value=${s}]`).checked = true; };
+  if (e.target.name === "s") { if (neg() || !V.hay() || !V.copia().lista.some((s, i) => s.e.k !== "gas" && s.e.peaje !== "2")) return ""; pon("negocio"); return "Tiene suministros 3.0TD o 6.1TD, que son de negocio. Quítalos antes de pasar a hogar."; }
+  const v = e.target.value, h = !neg(); document.querySelector(`[name=k][value=${v === "gas" ? "gas" : "luz"}]`).checked = true; $("peaje").value = v === "gas" ? "2" : v;
+  if (!h || !"36".includes(v)) return ""; pon("negocio"); V.repasa(); return "Hemos marcado Negocio: las tarifas 3.0TD y 6.1TD son de negocio.";
+}
+$("f").addEventListener("change", e => { if (["tp", "s"].includes(e.target.name)) { const nota = tipoElegido(e); $("rl").value = ""; elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; V.ajena(); if (e.target.name === "s") V.repasa(); tipo(); if (nota) { $("ntp").textContent = nota; $("ntp").hidden = false; } pinta(); } if (e.target.id === "rl") pinta(); });
 $("f").addEventListener("submit", e => e.preventDefault());
 $("uno").addEventListener("change", () => { const v = ["c1", "c2", "c3"].map(num); if ($("uno").checked && v.some(x => x > 0) && !v.some(Number.isNaN)) pon("c1", +v.reduce((a, b) => a + (b || 0), 0).toFixed(2)); else if ($("c2").value || $("c3").value) $("c1").value = ""; tipo(); luego(); });
 todos("[name=v]").forEach(r => r.addEventListener("change", pinta));
