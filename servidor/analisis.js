@@ -1,6 +1,6 @@
 // Análisis de la web y de los estudios. Se guardan contadores por día y en qué acaba cada solicitud, sin datos de personas.
 import { hoyES, sumaMeses } from "./correo.js";
-import { deQuien, filtroDe, opcionesDe, suyo } from "./equipo.js";
+import { deQuien, filtroDe, opcionesDe, repartoDe, suyo } from "./equipo.js";
 import { cabecera, contiene, filtros, hoja, palabras, pie, uno, vuelta } from "./lista.js";
 import { cifras, esc, et, fila as filaDe, pagina, vacio } from "./pagina.js";
 
@@ -88,6 +88,7 @@ async function marca(env, r, valor, conEstudio = true) {
   const est = conEstudio && r.ref && await env.DB.prepare("SELECT x.id, x.ref, x.grupo FROM solicitudes s JOIN resultados x ON x.id = json_extract(s.datos, '$.estudio') WHERE s.id = ?").bind(r.ref).first();
   if (est) await marca(env, est, valor);
   const cerrado = valor === "pendiente" ? null : hoyES();
+  const reparto = valor === "contratado" ? JSON.stringify(await repartoDe(env, (await env.DB.prepare("SELECT canal FROM resultados WHERE id = ?").bind(r.id).first())?.canal)) : null;
   // Un estudio hecho desde una solicitud la lleva detrás: al enviarlo a firma o contratarlo, y al deshacerlo
   // Un contrato pedido desde un estudio sabe siempre cuál es, aunque la copia del estudio ya se haya borrado
   const sol = await env.DB.prepare("SELECT s.id, x.resultado, (SELECT resultado FROM resultados WHERE id = ?2) antes FROM solicitudes s JOIN resultados x ON x.ref = s.id WHERE json_extract(s.datos, '$.estudio') = ?2 AND x.resultado <> 'excluido' OR s.id = (SELECT json_extract(c.datos, '$.campos.solicitud') FROM comparativas c WHERE c.id = ?1 AND (s.canal IS c.canal OR c.canal IS NULL)) ORDER BY s.creada DESC LIMIT 1").bind(r.ref || "", r.id).first();
@@ -101,6 +102,8 @@ async function marca(env, r, valor, conEstudio = true) {
       : valor === "contratado" ? env.DB.prepare("UPDATE resultados SET resultado = CASE id WHEN ?1 THEN 'contratado' ELSE 'perdido' END, cerrado = ?2 WHERE grupo = ?3").bind(r.id, cerrado, r.grupo)
       : env.DB.prepare("UPDATE resultados SET resultado = ?1, cerrado = ?2 WHERE grupo = ?3").bind(valor, cerrado, r.grupo),
     env.DB.prepare("UPDATE solicitudes SET estado = ? WHERE id = ? AND estado <> 'incompleta'").bind(valor === "pendiente" ? "nueva" : "hecha", r.ref || ""),
+    // Con el contrato queda el reparto de la comisión que había ese día. Si se deshace, se borra
+    env.DB.prepare("UPDATE resultados SET reparto = CASE resultado WHEN 'contratado' THEN coalesce(reparto, ?) END WHERE grupo = ?").bind(reparto, r.grupo),
   ]);
 }
 export async function marcaSolicitud(env, ref, valor, conEstudio = true) {

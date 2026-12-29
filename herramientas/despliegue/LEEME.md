@@ -104,6 +104,22 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - `firma` es un valor más de `resultados.resultado`, sin migración. No cuenta como contrato. Al marcar un estudio se marca también su solicitud. Una versión anterior del servidor lo enseñaría sin nombre: antes de volver atrás, pasar los `firma` a `pendiente`.
 - Las piezas comunes de las páginas (tira de cifras, etiquetas, filas) están en `servidor/pagina.js`. Pruebas: `servidor/clientes.test.js`.
 
+## Conservar a los contratados (apagado)
+
+`CONSERVA_MESES` en `wrangler.jsonc`. Vacío o 0, todo se borra como siempre. Con un número, al borrarse sola la solicitud (`DIAS`) o el estudio (7 días) de alguien marcado como contratado queda una ficha en `clientes` con nombre, contacto, tarifa, día del contrato, permanencia y quién lo lleva. Nunca DNI, IBAN, CUPS, dirección, firma, factura ni consumo. Se borra al cumplirse los meses desde el contrato, o a mano.
+
+- La ficha no tiene permiso para avisos (`consentimiento` sin `texto`): no sale en Apuntados ni se le escribe.
+- Quien se da de baja de los avisos y tiene contrato pierde el permiso y sigue como cliente.
+- Antes de encenderlo: plazo del bufete, página de privacidad cambiada y sí de quien lleva la web. No recupera a los que ya se hayan borrado.
+- Al apagarlo no se borran de golpe las fichas ya guardadas: caen a los `MESES_SEGUIMIENTO`.
+
+## Ofertas y comisiones en Estudios
+- La lista de ofertas es `web/panel/ofertas.js`: buscador, orden y filtros. Un filtro que no distingue nada no sale. Mientras nadie elija otra, va puesta la que más ahorra al cliente, también si se ordena por comisión.
+- Las comisiones son privadas: `actualizar.py` escribe `privado/comisiones.json` y se carga en `ajustes`, clave `comisiones:panel`, igual que `tarifas:panel` y a la vez. Nunca en GitHub, la web pública, el PDF, la imagen ni las copias de los estudios.
+- `/panel/comisiones` da a cada uno solo la suya, ya descontada. `miembros.reparto` es cuánto menos cobra que su superior, en %. Vacío: 15 si depende de quien lleva la web; más abajo, sin comisiones hasta ponerlo. Al quitar a alguien, su gente cambia de superior y vuelve a vacío.
+- `resultados.reparto` guarda el reparto que había al contratar, de quien lo llevaba hacia arriba. Todavía no lo enseña ninguna página.
+- Aplicar la migración 0015 ANTES de publicar. Solo añade dos columnas: la versión anterior funciona igual con ella.
+
 ## App del panel
 El panel se instala desde el navegador, sin tiendas. `servidor/app.js` añade a cada página el manifiesto, el icono, el botón "Descargar la app" del menú y la página `/panel/app` con los pasos. `web/panel/app.js` es lo que se ejecuta en el navegador.
 

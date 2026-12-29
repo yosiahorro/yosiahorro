@@ -4,7 +4,7 @@ import { paginaMarcador } from "./marcador.js";
 import { actualizaMercado, datosMercado } from "./mercado.js";
 import { notificaciones, notificaNueva } from "./notifica.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
-import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
+import { baja, bajasDeBrevo, caducan, conservaSolicitud, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { anotaSolicitud, botones, caducaAnalisis, enlazaEstudio, etResultado, marcaNavegador, mide, panelAnalisis, RESULTADO, resultadoDe, suelta, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
 import { cajaPase, conMenu, deQuien, filtroDe, identifica, opcionesDe, panelEquipo, suyo } from "./equipo.js";
@@ -307,7 +307,7 @@ export async function panel(req, env, url, y) {
   if (p[0] === "notificaciones" && p.length === 1) return notificaciones(req, env, url, y);
   if (p[0] === "contratar") return contrata(req, env, url, p, y);
   if (p[0] === "marcador" && p.length === 1) return paginaMarcador(env, y, url);
-  if (["app.js", "avisador.js", "contratar.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
+  if (["app.js", "avisador.js", "contratar.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "ofertas.js", "ofertas.css", "comisiones", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) return inicio(env, y);
   if (p[0] === "solicitudes" && p.length === 1) {
     const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "s.canal"), f = { ver: uno(v("ver"), ["nueva", "hecha"]), q: v("q").trim().slice(0, 100), tipo: uno(v("tipo"), Object.keys(TIPO)), r: uno(v("r"), Object.keys(RESULTADO)), de: de.de, orden: uno(v("orden"), ["antes"]), crm: y.jefe ? uno(v("crm"), ["mal"]) : "" };
@@ -358,7 +358,10 @@ ${pase ? `<section class="cj">${pase}</section>` : ""}${crm ? `<section class="c
 export async function limpia(env, ahora = Date.now()) {
   const dias = Math.max(1, Number(env.DIAS) || 60);
   const { results } = await env.DB.prepare("SELECT id FROM solicitudes WHERE (estado = 'incompleta' AND creada < ? AND id NOT IN (SELECT solicitud FROM firmas WHERE estado = 'enviado')) OR creada < ? LIMIT 200").bind(ahora - 24 * HORA, ahora - dias * 24 * HORA).all();
-  for (const { id } of results) await borra(env, id);
+  for (const { id } of results) {
+    try { await conservaSolicitud(env, id); } catch (e) { console.error("conservar contrato", e.message); continue; } // se repite en la hora siguiente
+    await borra(env, id);
+  }
   const { results: sin } = await env.DB.prepare("SELECT * FROM solicitudes WHERE estado = 'nueva' AND avisada = 0 LIMIT 20").all();
   for (const s of sin) await avisa(env, s);
 }

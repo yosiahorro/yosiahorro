@@ -1,7 +1,8 @@
 // Estudio personalizado, solo en el panel. El cálculo y el PDF se hacen en el navegador.
 // En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días.
 import { anotaEstudio, marcaSolicitud, quitaEstudio, RESULTADO, resultadoDe } from "./analisis.js";
-import { deQuien, filtroDe, opcionesDe, orden, suyo } from "./equipo.js";
+import { deQuien, filtroDe, opcionesDe, orden, parteDe, suyo } from "./equipo.js";
+import { conservaEstudios } from "./clientes.js";
 import { hoyES } from "./correo.js";
 import { contiene, hoja, palabras, uno } from "./lista.js";
 export const DIAS_COMPARATIVA = 7;
@@ -52,7 +53,10 @@ async function ofertas(req, env, p, y) {
 
 const masDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const PLAZO = DIAS_COMPARATIVA * 24 * 3600e3;
-export const caducanComparativas = (env, ahora = Date.now()) => env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+export async function caducanComparativas(env, ahora = Date.now()) {
+  await conservaEstudios(env, ahora - PLAZO);
+  return env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+}
 
 function comparativaValida(c) {
   if (!c || typeof c !== "object" || !texto(c.nombre, 60) || !texto(c.oferta, 100) || !numero(c.anual, 1e7) || !/^\d{4}-\d\d-\d\d$/.test(c.fecha) || !(c.hasta === null || /^\d{4}-\d\d-\d\d$/.test(c.hasta))) return null;
@@ -110,6 +114,13 @@ async function comparativas(req, env, url, p, y) {
   return json({ ok: true });
 }
 
+// Comisiones de las tarifas del Excel: { lista: { "hogar-luz:tarifa": { fijo, mwh } } }, en € por contrato y en € por MWh al año.
+// Cada uno recibe solo la suya, ya descontada. Nunca la entera, ni el porcentaje, ni la de quien tiene encima
+async function comisiones(env, y) {
+  const parte = parteDe(y); if (parte === null) return json({ lista: {} });
+  const { lista = {} } = JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'comisiones:panel'").first())?.valor || "{}"), r = (v, d) => Number(((v || 0) * parte).toFixed(d));
+  return json({ lista: Object.fromEntries(Object.entries(lista).map(([k, c]) => [k, { fijo: r(c.fijo, 2), mwh: r(c.mwh, 4) }])) });
+}
 export async function estudio(req, env, url, p, y) {
   // panel() ya comprueba el origen en los POST; aquí también cuentan PUT y DELETE
   if (req.method !== "GET" && req.headers.get("origin") !== url.origin) return json({ error: "No permitido." }, 403);
@@ -118,6 +129,7 @@ export async function estudio(req, env, url, p, y) {
   if (p[0] === "comparativas") return comparativas(req, env, url, p, y);
   if (p[0] === "rendimiento" && p.length === 1 && req.method === "GET") return rendimiento(env, url, y);
   if (p[0] === "firma" && p.length === 1) return firma(req, env, y);
+  if (p[0] === "comisiones") return p.length === 1 && req.method === "GET" ? comisiones(env, y) : json({ error: "No existe." }, 404);
   // Todas las tarifas del Excel, también las de negocio, que no están en la web pública. Se cargan en D1 cada mes
   if (p[0] === "precios" && p.length === 1 && req.method === "GET") return json(JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'tarifas:panel'").first())?.valor || "{}"));
   if (p.length > 1 || req.method !== "GET") return json({ error: "No existe." }, 404);
