@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Estudio personalizado</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/letras/letras.css"><link rel="stylesheet" href="/panel/ofertas.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/letras/letras.css"><link rel="stylesheet" href="/panel/ofertas.css"><link rel="stylesheet" href="/panel/varios.css">
 <style>
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;font:16px/1.5 Figtree,sans-serif;color:#052a1b;background:#fff}
@@ -72,14 +72,15 @@ button.ens{background:#1fe082;border-color:#1fe082;color:#052a1b}#tira .dos{disp
 <div class="pasos"><button type="button" data-paso="1"><span>1</span>Cliente</button><button type="button" data-paso="2"><span>2</span>Factura</button><button type="button" data-paso="3"><span>3</span>Oferta</button><button type="button" data-paso="4"><span>4</span>Contratar</button></div>
 <p id="deson" hidden></p>
 <section class="paso" id="paso1"><h2>¿Para quién es?</h2><div id="eleg"><div class="seg"><label><input type="radio" name="s" value="hogar" checked><span>Hogar</span></label><label><input type="radio" name="s" value="negocio"><span>Negocio</span></label></div>
-<div class="seg"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
-
 </div>
-<div class="g" style="margin-top:22px"><label class="w"><span id="tn">Nombre del cliente</span><input id="nombre" maxlength="60"></label>
-<label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, más de 15 kW</option><option value="2">2.0TD, hasta 15 kW</option><option value="6">6.1TD, alta tensión</option></select></label></div>
+<div id="tipo1"><div id="tsum"><div class="seg"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
+<div class="g"><label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, más de 15 kW</option><option value="2">2.0TD, hasta 15 kW</option><option value="6">6.1TD, alta tensión</option></select></label></div></div></div>
+<div class="g" style="margin-top:22px"><label class="w"><span id="tn">Nombre del cliente</span><input id="nombre" maxlength="60"></label></div>
 <p style="margin-top:20px"><button type="button" class="lk" id="ej">Rellenar con un ejemplo</button></p></section>
 
-<section class="paso" id="paso2" hidden><h2>Su factura</h2><p class="s" style="margin:-6px 0 16px">Usa una factura posterior al 1 de junio de 2026: las de esa primavera llevaban impuestos rebajados.</p><div class="g">
+<section class="paso" id="paso2" hidden><h2 id="t2">Su factura</h2>
+<div id="sum2" hidden><p class="cu" id="cu2" role="status"></p><ul class="lsu" id="lsum2"></ul><button type="button" id="masb">+ Añadir suministro</button><h3 id="tact"></h3></div>
+<label id="lsn" hidden>Nombre del suministro <span class="s">(por ejemplo, Bar centro)</span><input id="sn" maxlength="40"></label><div id="tipo2"></div><p class="s" style="margin:-6px 0 16px">Usa una factura posterior al 1 de junio de 2026: las de esa primavera llevaban impuestos rebajados.</p><div class="g">
 <p class="w tres" hidden><b>Potencia contratada (kW)</b><br><span class="s">Si es la misma en todos los periodos, rellena solo P1.</span></p>
 <label class="t tres" hidden>P1<input id="kw1" inputmode="decimal"></label><label class="t tres" hidden>P2<input id="kw2" inputmode="decimal"></label><label class="t tres" hidden>P3<input id="kw3" inputmode="decimal"></label><label class="t tres" hidden>P4<input id="kw4" inputmode="decimal"></label><label class="t tres" hidden>P5<input id="kw5" inputmode="decimal"></label><label class="t tres" hidden>P6<input id="kw6" inputmode="decimal"></label>
 <p class="w tres" hidden><b>Consumo (kWh)</b><br><span class="s">Deja vacíos los periodos que no salen en la factura.</span></p>
@@ -95,9 +96,13 @@ button.ens{background:#1fe082;border-color:#1fe082;color:#052a1b}#tira .dos{disp
 <label class="ck w negg" hidden><input type="checkbox" id="pro"> Tiene el impuesto de hidrocarburos reducido por uso profesional</label></div>
 <details><summary>Comparar también por conceptos (opcional)</summary><p class="s" style="margin-bottom:12px">Son los importes sin impuestos que vienen en la factura. Si los pones, la cuenta enseña lo que paga hoy al lado de lo que pagaría.</p>
 <div class="g"><label><span id="tip">Importe de potencia (€)</span><input id="ipot" inputmode="decimal"></label><label>Importe de energía (€)<input id="icon" inputmode="decimal"></label></div></details>
+<div class="mas1" id="mas1w"><button type="button" id="mas1">+ Añadir otro suministro</button><p class="s">Si tiene varios locales, o luz y gas: un solo estudio con el ahorro total.</p></div>
 </section>
 
-<section class="paso" id="paso3" hidden><h2>¿Qué oferta le va mejor?</h2><fieldset class="ofs" id="ofertas"></fieldset><p class="s" id="sinexcel" style="margin-top:10px" role="status" hidden></p>
+<section class="paso" id="paso3" hidden><h2 id="t3">¿Qué oferta le va mejor?</h2>
+<div id="sum3" hidden><div class="of" id="cias"></div><h3>Suministro a suministro</h3><p class="cu" id="cu3" role="status"></p><ul class="lsu" id="lsum3"></ul></div>
+<div id="tof" tabindex="-1" hidden><h3>Oferta para <span id="tofn"></span></h3><div class="mar"><button type="button" class="p" id="ya">Listo</button><button type="button" id="comun">Usar la compañía de todos</button></div></div>
+<div id="zofertas"><fieldset class="ofs" id="ofertas"></fieldset><p class="s" id="sinexcel" style="margin-top:10px" role="status" hidden></p></div>
 <div class="logo" id="blogo" hidden><p id="tlogo"></p><label class="lb"><span id="lsube">Subir logotipo</span><input type="file" id="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label><button type="button" id="lquita" hidden>Quitar</button></div>
 <details id="ajuste"><summary>Ajustar precios y condiciones</summary><div class="g">
 <label>Compañía<input id="compania" maxlength="40"></label><label>Tarifa<input id="tarifa" maxlength="50"></label>

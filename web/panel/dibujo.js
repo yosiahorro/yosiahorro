@@ -1,14 +1,14 @@
 // Dibuja el estudio: una página A4 para el PDF y una imagen vertical para el móvil. Las dos salen de los mismos datos.
-const VIVO = "#1fe082", TINTA = "#052a1b", HONDO = "#06402a", SUAVE = "#4a6458", CLARO = "#e3fbee", RAYA = "#cfe0d7", SOL = "#ffe27a", CORAL = "#ff8f7d", TEXTO = "#087a45";
+export const VIVO = "#1fe082", TINTA = "#052a1b", HONDO = "#06402a", SUAVE = "#4a6458", CLARO = "#e3fbee", RAYA = "#cfe0d7", SOL = "#ffe27a", CORAL = "#ff8f7d", TEXTO = "#087a45";
 export const nf = (n, d = 2) => n.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: "always" });
 export const eur = n => `${nf(n)}\u00a0€`;
 export const ent = n => nf(Math.round(n), 0);
-const G = "Gabarito,Figtree,sans-serif", F = "Figtree,sans-serif";
+export const G = "Gabarito,Figtree,sans-serif", F = "Figtree,sans-serif";
 
 export function medios() { return Promise.all([document.fonts.load(`700 40px Gabarito`), ...[400, 500, 600, 700].map(w => document.fonts.load(`${w} 20px Figtree`))]); }
 export function imagen(src) { return new Promise((si, no) => { const i = new Image(); i.onload = () => si(i); i.onerror = () => no(new Error("imagen")); i.src = src; }); }
 
-function pincel(ancho, alto, escala) {
+export function pincel(ancho, alto, escala) {
   const c = document.createElement("canvas"); c.width = ancho * escala; c.height = alto * escala;
   const g = c.getContext("2d"); g.scale(escala, escala);
   const letra = (z, w, f) => { g.font = `${w} ${z}px ${f}`; };
@@ -37,16 +37,17 @@ function pincel(ancho, alto, escala) {
   return { c, g, t, p, cifra, caja, tique, encaja };
 }
 // Ficha con el logotipo. Los logotipos blancos van sobre fondo oscuro.
-function ficha(P, l, x, y, w, h, r) {
+export function ficha(P, l, x, y, w, h, r) {
   P.caja(x, y, w, h, r, l.claro ? TINTA : "#fff"); P.encaja(l.im, x + w * .1, y + h * .17, w * .8, h * .66);
 }
 // Con precio variable no se puede prometer un ahorro: se dice que es el de los precios de hoy
-const titular = d => d.variable ? `Ahorro anual a precios de ${d.variable.de}` : "Tu ahorro al año", cadaMes = d => d.variable ? `menos, a precios de ${d.variable.de}` : "menos en tu factura";
-const condiciones = d => [["Permanencia", d.o.permanencia ? `${nf(d.o.permanencia, 0)} meses` : "Ninguna", d.o.permanencia ? "" : "Te vas cuando quieras"], ["Tipo de factura", d.o.factura, ""], ...d.variable ? [["Tipo de precio", "Variable", d.variable.cada ? "Cambia cada mes" : "Puede subir o bajar"]] : [["Precio fijo", `${nf(d.o.duracion, 0)} meses`, "Mismo precio de la energía"]], ["Duración de la oferta", d.plazo.corto, `Hasta el ${d.plazo.fecha}`]];
+export const titular = d => d.variable ? `Ahorro anual a precios de ${d.variable.de}` : "Tu ahorro al año", cadaMes = d => d.variable ? `menos, a precios de ${d.variable.de}` : d.varios ? "menos entre todas" : "menos en tu factura";
+// Con varios suministros, las condiciones ya vienen resumidas
+const condiciones = d => d.condiciones ?? [["Permanencia", d.o.permanencia ? `${nf(d.o.permanencia, 0)} meses` : "Ninguna", d.o.permanencia ? "" : "Te vas cuando quieras"], ["Tipo de factura", d.o.factura, ""], ...d.variable ? [["Tipo de precio", "Variable", d.variable.cada ? "Cambia cada mes" : "Puede subir o bajar"]] : [["Precio fijo", `${nf(d.o.duracion, 0)} meses`, "Mismo precio de la energía"]], ["Duración de la oferta", d.plazo.corto, `Hasta el ${d.plazo.fecha}`]];
 
 // Piezas comunes de las hojas A4 (1240 × 1754, con márgenes de 76)
-const MA = 76, DA = 1240 - MA;
-function bloqueCondiciones({ g, t, caja }, d) {
+export const MA = 76, DA = 1240 - MA;
+export function bloqueCondiciones({ g, t, caja }, d) {
   const yc = 1330, hc = 150, cols = [218, 258, 266], total = DA - MA; let x = MA;
   caja(MA, yc, total, hc, 20, HONDO);
   condiciones(d).forEach(([n, v, s], i) => {
@@ -68,7 +69,7 @@ function bloqueUso({ g, t, p, caja }, d) {
   }
   if (d.nota) { const xn = d.reparto ? X : MA, an = DA - xn; t(`Nota de ${d.gestor || "YoSíAhorro"}`, xn, y, { z: 23, w: 700, max: an }); p(d.nota, xn, y + 34, an, { z: 22, lineas: 2, alto: 30 }); }
 }
-function pie(P, d, letra) {
+export function pie(P, d, letra) {
   const { g, t, p } = P;
   g.fillStyle = CLARO; g.fillRect(0, 1646, 1240, 108);
   P.encaja(d.cerdito, MA, 1669, 60, 60);
@@ -169,8 +170,8 @@ export function movil(d, escala = 1) {
   // Compañía, hoy y nueva
   caja(M, 1026, A, 386, 28, "#fff"); const xt = d.logo ? M + 400 : M + 34, at = D - 34 - xt;
   if (d.logo) { g.strokeStyle = RAYA; g.lineWidth = 2; g.beginPath(); g.roundRect(M + 34, 1060, 330, 150, 18); g.stroke(); ficha(P, d.logo, M + 35, 1061, 328, 148, 17); }
-  t("Tu nueva tarifa", xt, 1096, { z: 32, c: SUAVE }); t(d.o.compania, xt, d.logo ? 1148 : 1154, { z: d.logo ? 48 : 60, w: 700, f: G, max: at }); t(d.o.tarifa, xt, d.logo ? 1194 : 1202, { z: 34, w: 600, max: at });
-  const an = 550, b = (y, n, v, w, col) => { t(n, M + 34, y + 42, { z: 32, w: 600 }); caja(M + 206, y, an * w, 62, [0, 10, 10, 0], col); t(eur(v), D - 34, y + 44, { z: 36, w: 700, f: G, a: "right", max: 160 }); };
+  t(d.varios ? "Tu nueva compañía" : "Tu nueva tarifa", xt, 1096, { z: 32, c: SUAVE }); t(d.o.compania, xt, d.logo ? 1148 : 1154, { z: d.logo ? 48 : 60, w: 700, f: G, max: at }); t(d.o.tarifa, xt, d.logo ? 1194 : 1202, { z: 34, w: 600, max: at });
+  const an = 550, b = (y, n, v, w, col) => { t(n, M + 34, y + 42, { z: 32, w: 600 }); caja(M + 206, y, an * w, 62, [0, 10, 10, 0], col); t(d.varios ? `${ent(v)}\u00a0€` : eur(v), D - 34, y + 44, { z: 36, w: 700, f: G, a: "right", max: 160 }); };
   b(1244, "Hoy", d.total, 1, CORAL); b(1322, "Nueva", d.nuevo.tot, d.nuevo.tot / d.total, VIVO);
 
   // Condiciones, de dos en dos

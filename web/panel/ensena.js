@@ -1,11 +1,12 @@
 // Botón «Ver»: el estudio completo, con las dos hojas del PDF, a pantalla completa. Se acerca con dos dedos, sin botones. No enseña nada interno: ni avisos de la tarifa ni otras ofertas.
-import { ent, hojaCuentas, pagina } from "./dibujo.js";
+import { ent } from "./dibujo.js";
+import { hojas as dibuja } from "./dibujo-varios.js";
 
 const el = (t, p = {}, ...h) => { const e = Object.assign(document.createElement(t), p); e.append(...h); return e; };
 const TOPE = 5, FORMA = 1754 / 1240, HUECO = 14; // las hojas son A4
 export function ensena(d) {
-  const hojas = [pagina(d), hojaCuentas(d)];
-  hojas.forEach((h, i) => { h.setAttribute("role", "img"); h.setAttribute("aria-label", i ? "Segunda hoja, con las cuentas" : `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año con ${d.o.compania} ${d.o.tarifa}`); });
+  const hojas = dibuja(d);
+  hojas.forEach((h, i) => { h.setAttribute("role", "img"); h.setAttribute("aria-label", i ? d.varios ? `Hoja ${i + 1}, suministro a suministro` : "Segunda hoja, con las cuentas" : `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año con ${d.o.compania} ${d.o.tarifa}`); });
   const cierra = el("button", { type: "button", textContent: "Cerrar" }), papel = el("div", { className: "papel" }, ...hojas), zona = el("div", { className: "zona", tabIndex: 0 }, papel);
   const v = el("dialog", { id: "ensena" }, el("header", {}, el("img", { src: "/app/logo.svg", alt: "YoSíAhorro" }), cierra), zona);
   v.setAttribute("aria-label", `Estudio para ${d.nombre}`);

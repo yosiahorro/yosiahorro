@@ -3,7 +3,9 @@ import { cabe, desglose, HIDPRO, kwhAnual, REP, sinIVA, slug } from "./calculo.j
 import { abreContrato, olvidaContrato } from "./contratar.js";
 import { ensena } from "./ensena.js";
 import { selector } from "./ofertas.js";
-import { bytes, ent, eur, hojaCuentas, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
+import { bytes, ent, eur, imagen, medios, movil, nf, pdf } from "./dibujo.js";
+import { hojas } from "./dibujo-varios.js";
+import { creaVarios } from "./varios.js";
 
 const DIAS = 3; // duración de la oferta: siempre 3 días, salvo que la tarifa venza antes
 const $ = i => document.getElementById(i), todos = s => document.querySelectorAll(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
@@ -85,7 +87,7 @@ function reune() {
   // Precio variable: de qué mes son los precios y si cambian cada mes. Escrita a mano, son los de hoy
   const vt = aMano ? null : varia, mp = vt?.mesPrecio && new Date(`${vt.mesPrecio}-15T12:00:00`), variable = !o.duracion && { cada: vt?.cambia === "mensual", de: mp ? mp.toLocaleDateString("es-ES", { month: "long" }) : "hoy", largo: mp ? mp.toLocaleDateString("es-ES", { month: "long", year: "numeric" }) : "hoy" };
   const lista = vivas().find(x => x.id === elegida), rebaja = !aMano && lista?.descuento ? ` La potencia lleva un ${nf(lista.descuento, 0)} % de descuento solo el primer año.` : "";
-  return { nombre, o, nuevo, variable, aviso: lista?.aviso, cuentas: cuentas(c, o, nuevo, { variable, luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
+  return { nombre, o, nuevo, variable, dias: c.dias, estimado: est, rebaja: !!rebaja, hoy_: larga(dia()), aviso: lista?.aviso, cuentas: cuentas(c, o, nuevo, { variable, luz, s6, kwh, ip, ic, antes, kw, resto }), total, anual, negocio: neg(), iva: neg() ? ", IVA incluido" : "", mensual: anual / 12, plazo: pz, hoy: larga(dia()), antes, lineas, logo: dibujos[marca(o.compania)], ...fijas,
     base: `Calculado con los datos de tu factura: ${cons} kWh en ${c.dias} días${luz ? ` y ${pot} kW contratados` : ""}.`,
     reparto: s6 ? (c.kwh.filter(x => x > 0).length > 1 ? c.kwh.map((v, i) => ({ n: `P${i + 1}`, kwh: v })).filter(r => r.kwh > 0) : null) : luz && !c.uno ? [["Punta", c.c1], ["Llano", c.c2], ["Valle", c.c3]].map(([n, v]) => ({ n, kwh: v })) : null,
     nota: $("nota").value.trim(), gestor: $("gestor").value.trim(), telefono: $("telefono").value.trim(),
@@ -122,13 +124,15 @@ function opciones() {
   const com = o => { const x = !o.guardada && COM[`${clase()}:${slug(o)}${o.peaje ? `:${o.peaje}` : ""}`]; return !x || (x.mwh && !c) ? null : x.fijo + (x.mwh ? x.mwh * kwhAnual(k(), c) / 1000 : 0); };
   return vivas().filter(o => !c || cabe(k(), c, o)).map(o => ({ o, id: o.id, ah: c && (c.total - desglose(k(), c, o).tot) * 365 / c.dias, com: com(o) }));
 }
-const lista = selector($("ofertas"), { logo: n => { const m = marca(n), d = dibujos[m]; return `<i class="${d?.claro ? "os" : ""}">${d ? `<img alt="" src="${LOGOS[m]}">` : esc(n)}</i>`; }, elige: id => { sola = null; elige(id); tocado(); pinta(); }, cambia: () => { const antes = elegida; ofertas(); if (elegida !== antes) { tocado(); pinta(); } } });
+const logoDe = n => { const m = marca(n), d = dibujos[m]; return `<i class="${d?.claro ? "os" : ""}">${d ? `<img alt="" src="${LOGOS[m]}">` : esc(n)}</i>`; };
+const lista = selector($("ofertas"), { logo: logoDe, elige: id => { sola = null; V.propia(); elige(id); tocado(); pinta(); }, cambia: () => { const antes = elegida; ofertas(); if (elegida !== antes) { tocado(); pinta(); } } });
 function ofertas() {
   const l = opciones();
   // Al cambiar el peaje de gas, se pasa a la misma tarifa en el peaje nuevo. Lo escrito a mano no se toca
   if (elegida && elegida !== "*" && !l.some(x => x.id === elegida)) { if (aMano || abierta) elegida = "*"; else { const n = marca($("compania").value + " " + $("tarifa").value), x = l.find(x => slug(x.o) === n), era = sola === elegida; elegida = null; elige(x?.id ?? null); elegida = x?.id ?? null; sola = era ? elegida : null; } }
   // Mientras nadie elija otra, va siempre puesta la más barata para el cliente, dentro de los filtros
-  if (!elegida || (elegida === sola && !aMano && !abierta)) { const m = lista.mejor(l); if (m) { if (m.id !== elegida) elige(m.id); sola = m.id; } }
+  // Con varios suministros, la pone varios.js: la mejor de la compañía elegida para todos
+  if (!V.hay() && (!elegida || (elegida === sola && !aMano && !abierta))) { const m = lista.mejor(l); if (m) { if (m.id !== elegida) elige(m.id); sola = m.id; } }
   lista.pinta(l, elegida);
   const nada = !delExcel().length, que = k() === "gas" ? `gas${rl() ? ` ${rl()}` : ""} de ${neg() ? "negocio" : "hogar"}` : neg() ? PEAJE[$("peaje").value] : "luz de hogar"; $("sinexcel").hidden = !nada; if (nada) $("sinexcel").textContent = `No hay tarifas de ${que} en tu Excel. Elige «Otra oferta» y escribe los precios.`;
   $("trl").textContent = $("rl").value ? "" : rl() ? `Por el consumo de esta factura sale ${rl()}. Compruébalo en la factura: en gas cambia mucho de invierno a verano.` : "Viene en la factura. Si no lo eliges, se calcula con el consumo y los días.";
@@ -153,16 +157,18 @@ function zonaLogo() {
 }
 
 async function pinta() {
-  const yo = ++turno; ofertas(); zonaLogo(); $("borra").hidden = !MIAS.some(o => o.id === elegida && !o.ajena); todos("[aria-invalid]").forEach(e => e.removeAttribute("aria-invalid")); $("e").hidden = true; $("nota-est").hidden = true;
+  const yo = ++turno; if (V.hay()) V.calcula(); ofertas(); V.dibuja(); zonaLogo(); $("borra").hidden = !MIAS.some(o => o.id === elegida && !o.ajena); todos("[aria-invalid]").forEach(e => e.removeAttribute("aria-invalid")); $("e").hidden = true; $("nota-est").hidden = true;
   let d = null, t1 = "Aquí verás el estudio", t2 = "";
-  try { d = reune(); if (d.anual < 1) { t1 = "Con esta oferta no ahorra"; t2 = d.anual <= -1 ? `Pagaría unos ${ent(-d.anual)} € más al año. Prueba con otra oferta.` : "Pagaría lo mismo que ahora. Prueba con otra oferta."; d = null; } }
+  try { d = V.hay() ? V.total() : reune(); if (d.anual < 1 && V.hay()) { t1 = "Con esta compañía no ahorra"; t2 = "Ningún suministro pagaría menos. Prueba con otra."; d = null; } else if (d.anual < 1) { t1 = "Con esta oferta no ahorra"; t2 = d.anual <= -1 ? `Pagaría unos ${ent(-d.anual)} € más al año. Prueba con otra oferta.` : "Pagaría lo mismo que ahora. Prueba con otra oferta."; d = null; } }
   catch (x) { if (!(x instanceof Falta)) throw x; t2 = x.message; if (x.i) { $(x.i).setAttribute("aria-invalid", "true"); $("e").textContent = x.message; $("e").hidden = false; } }
   await listo; if (yo !== turno) return;
   D = d; marcaPasos(); $("tira").hidden = !d; if (d) $("tira1").textContent = `${ent(d.anual)} €`; $("baja").disabled = $("comparte").disabled = $("ensena1").disabled = !d; $("baja").textContent = vista() === "pdf" ? "Descargar PDF" : "Descargar imagen"; todos("#hoja canvas").forEach(c => c.remove()); $("vacio").hidden = !!d;
   if (!d) { lienzos = []; $("v1").textContent = t1; $("v2").textContent = t2; return; }
-  lienzos = vista() === "pdf" ? [pagina(d), hojaCuentas(d)] : [movil(d)]; lienzos.forEach((l, i) => { l.setAttribute("role", "img"); l.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.${i ? " Segunda hoja, con las cuentas." : ""}`); $("hoja").append(l); });
-  const av = [abierta && `Comparativa guardada el ${corta(dia())}. Si cambias algo, pasa a ser una nueva con fecha de hoy.`, d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, d.aviso && `Antes de enviarlo: ${d.aviso.toLowerCase()}.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
+  for (const l of lienzos) l.width = l.height = 0; // cada hoja ocupa mucha memoria: en el móvil hay que soltarla
+  lienzos = vista() === "pdf" ? hojas(d) : [movil(d)]; lienzos.forEach((l, i) => { l.setAttribute("role", "img"); l.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.${i ? d.varios ? ` Hoja ${i + 1}, suministro a suministro.` : " Segunda hoja, con las cuentas." : ""}`); $("hoja").append(l); });
+  const av = [abierta && `Comparativa guardada el ${corta(dia())}. Si cambias algo, pasa a ser una nueva con fecha de hoy.`, V.hay() && fueraDe(V.fuera()), d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, d.aviso && `Antes de enviarlo: ${d.aviso.toLowerCase()}.`, aMano && !V.hay() && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
 }
+const fueraDe = ({ no, sin }) => [no.length && `No ahorra${no.length > 1 ? "n" : ""} y no entra${no.length > 1 ? "n" : ""} en el estudio: ${no.join(", ")}.`, sin.length && `Sin tarifa de esa compañía, así que no entra${sin.length > 1 ? "n" : ""}: ${sin.join(", ")}. Puedes ponerle${sin.length > 1 ? "s" : ""} otra oferta.`].filter(Boolean).join(" ");
 let espera; const luego = () => { clearTimeout(espera); espera = setTimeout(pinta, 180); };
 
 // Logotipos: se recortan los márgenes y se guardan como PNG
@@ -190,20 +196,34 @@ $("lquita").onclick = () => conLogo(async m => { await pide(`logos/${m}`, { meth
 
 // Copias de los estudios hechos. Se guarda lo escrito en el formulario, no el dibujo
 const campos = () => [...todos("#f input[id], #f select[id], #f textarea[id]")].filter(e => e.type !== "file");
+// Lo de cada suministro y lo de todos. foto() y ponFoto() cambian el que está en el formulario
+const COMUN = ["nombre", "gestor", "telefono", "nota", "sn"];
+const foto = () => ({ k: k(), o: elegida || "", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", hasta: hasta || "", ...Object.fromEntries(campos().filter(e => !COMUN.includes(e.id)).map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) });
+function ponFoto(c) {
+  document.querySelector(`[name=k][value="${c.k === "gas" ? "gas" : "luz"}"]`).checked = true; for (const e of campos()) if (!COMUN.includes(e.id)) { const v = c[e.id] || ""; if (e.type === "checkbox") e.checked = v === "1"; else if (e.value !== v) e.value = v; }
+  hasta = c.hasta || null; aMano = c.mano === "1"; varia = c.cambia || c.mesprecio ? { cambia: c.cambia, mesPrecio: c.mesprecio } : null; elegida = c.o || null; sola = null; tipo();
+}
+const comunes = () => { const { comp, fija } = V.copia(); return { s: neg() ? "negocio" : "hogar", k: "varios", compania: D.companias.length > 1 ? "Varias compañías" : D.o.compania, tarifa: D.o.tarifa, comp, fija: fija ? "1" : "", suministro, solicitud, ...Object.fromEntries(COMUN.slice(0, 4).map(i => [i, $(i).value])) }; };
 async function guardaCopia() {
   if (abierta) return; // ya está guardada
-  const c = { nombre: D.nombre, oferta: [D.o.compania, D.o.tarifa].filter(Boolean).join(", "), anual: D.anual, fecha: iso(new Date()), hasta, campos: { s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "*", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", suministro, solicitud, ...Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) } };
+  const c = { nombre: D.nombre, oferta: [D.o.compania, D.o.tarifa].filter(Boolean).join(", "), anual: D.anual, fecha: iso(new Date()), hasta: V.hay() ? V.incluidos().map(x => x.e.hasta).filter(Boolean).sort()[0] || null : hasta, campos: V.hay() ? comunes() : { s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "*", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", suministro, solicitud, ...Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) }, ...V.hay() ? { suministros: V.copia().lista } : {} };
   // La misma comparativa descargada dos veces, en PDF y en imagen, se guarda una sola vez
   const firma = JSON.stringify(c); if (copia?.firma === firma) return; const id = crypto.randomUUID(); copia = { firma, id };
   try { await pide(`comparativas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: firma }); sucio = false; $("copia").textContent = "Copia guardada en tu panel durante 7 días."; }
   catch (x) { copia = null; $("copia").textContent = `El estudio está hecho, pero la copia no se ha guardado. ${x.message}`; }
 }
 function abre(h) {
-  vacia(); sola = null; const c = h.campos; suministro = c.suministro || ""; solicitud = c.solicitud || ""; document.querySelector(`[name=s][value="${c.s === "negocio" ? "negocio" : "hogar"}"]`).checked = true; document.querySelector(`[name=k][value="${c.k === "gas" ? "gas" : "luz"}"]`).checked = true;
+  vacia(); sola = null; const c = h.campos; if (h.suministros) return abreVarios(h); suministro = c.suministro || ""; solicitud = c.solicitud || ""; document.querySelector(`[name=s][value="${c.s === "negocio" ? "negocio" : "hogar"}"]`).checked = true; document.querySelector(`[name=k][value="${c.k === "gas" ? "gas" : "luz"}"]`).checked = true;
   for (const e of campos()) if (typeof c[e.id] === "string") { if (e.type === "checkbox") e.checked = c[e.id] === "1"; else e.value = c[e.id]; }
   hasta = h.hasta; aMano = c.mano === "1"; abierta = h; varia = c.cambia || c.mesprecio ? { cambia: c.cambia, mesPrecio: c.mesprecio } : null;
   // Se abre con los precios que se guardaron. Si la tarifa ya no está o ha cambiado de precio, sale como «Otra oferta»
   const v = vivas().find(o => o.id === c.o), pr = o => JSON.stringify([o.potencia, o.consumo, o.fijo]); let igual = aMano; try { igual ||= v && pr(v) === pr(oferta()); } catch { } elegida = v && igual ? c.o : "*"; tipo();
+}
+function abreVarios(h) {
+  const c = h.campos; suministro = c.suministro || ""; solicitud = c.solicitud || ""; document.querySelector(`[name=s][value="${c.s === "negocio" ? "negocio" : "hogar"}"]`).checked = true; for (const i of COMUN) if (typeof c[i] === "string") $(i).value = c[i]; abierta = h;
+  // Como en los de uno: si la tarifa ya no está o ha cambiado de precio, sale como «Otra oferta», con los precios guardados
+  const pr = o => JSON.stringify([o.potencia, o.consumo, o.fijo]); for (const s of h.suministros) { ponFoto(s.e); const v = vivas().find(o => o.id === s.e.o); let igual = aMano; try { igual ||= v && pr(v) === pr(oferta()); } catch { } if (elegida && !(v && igual)) s.e.o = "*"; }
+  V.abre(h.suministros, c);
 }
 // Ofertas escritas a mano: se guardan sin ningún dato del cliente
 const aviso = t => { $("tguarda").textContent = t; };
@@ -211,10 +231,10 @@ $("guarda").onclick = async () => {
   try {
     const o = oferta(); if (!o.tarifa) throw new Falta("tarifa", "Falta el nombre de la tarifa.");
     o.tipo = clase(); o.guardada = iso(new Date()); if (rl()) o.peaje = rl(); const id = `${o.tipo}-${o.peaje ? `${slug({ compania: o.peaje, tarifa: "" })}-` : ""}${slug(o)}`; await pide(`ofertas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
-    MIAS = [...MIAS.filter(x => x.id !== id), { ...o, id }]; elegida = id; sola = null; aMano = false; hasta = null; await pinta(); aviso("Oferta guardada. Ya sale en la lista.");
+    MIAS = [...MIAS.filter(x => x.id !== id), { ...o, id }]; elegida = id; sola = null; aMano = false; hasta = null; V.repasa(); await pinta(); aviso("Oferta guardada. Ya sale en la lista.");
   } catch (x) { aviso(x.message); }
 };
-$("borra").onclick = async () => { const id = elegida; try { await pide(`ofertas/${id}`, { method: "DELETE" }); MIAS = MIAS.filter(o => o.id !== id); elegida = null; elige(null); elegida = null; await pinta(); aviso("Oferta borrada."); } catch (x) { aviso(x.message); } };
+$("borra").onclick = async () => { const id = elegida; try { await pide(`ofertas/${id}`, { method: "DELETE" }); MIAS = MIAS.filter(o => o.id !== id); elegida = null; elige(null); elegida = null; V.ajena(); V.repasa(); await pinta(); aviso("Oferta borrada."); } catch (x) { aviso(x.message); } };
 
 // Firma: se guarda en el panel, para tenerla en cualquier aparato. La que quedaba en este navegador se pasa una vez, y solo a quien lleva la web
 let esperaFirma;
@@ -227,9 +247,10 @@ function ponFirma(f) {
 
 // ---------- Pasos ----------
 const bien = f => { try { f(); return true; } catch (x) { if (!(x instanceof Falta)) throw x; return x; } };
-const FALTA = { 1: () => { if (!$("nombre").value.trim()) throw new Falta("nombre", neg() ? "Falta el nombre del negocio." : "Falta el nombre del cliente."); }, 2: factura, 3: oferta, 4: () => { throw new Falta(null, ""); } };
+const FALTA = { 1: () => { if (!$("nombre").value.trim()) throw new Falta("nombre", neg() ? "Falta el nombre del negocio." : "Falta el nombre del cliente."); }, 2: () => { if (!V.hay()) return factura(); const f = V.falta(); if (f) throw Object.assign(new Falta(f.x.i, f.x.message), { j: f.j }); }, 3: () => { if (!V.hay()) return oferta(); if (!V.incluidos().length) throw new Falta(null, "Ningún suministro ahorra con esta compañía. Prueba con otra."); }, 4: () => { throw new Falta(null, ""); } };
 function marcaPasos() { todos("[data-paso]").forEach(b => { const n = +b.dataset.paso, ok = bien(FALTA[n]) === true; b.classList.toggle("ok", ok); b.firstChild.textContent = ok && n !== paso ? "✓" : n; if (n === paso) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); }); }
 function irA(n, foco) {
+  if (n !== 3 && V.viendo()) { V.cierra(); V.dibuja(); }
   paso = n; for (const i of [1, 2, 3]) $(`paso${i}`).hidden = i !== n; $("fc").hidden = n !== 4; $("pie2").hidden = n === 4; $("editor").classList.toggle("con", n === 4); $("ep").hidden = true; if (n === 4) { marcaPasos(); if (foco) document.querySelector(".pasos").scrollIntoView({ block: "nearest" }); return; } $("atras").hidden = n === 1; $("sig").textContent = n === 3 ? "Contratar" : "Siguiente"; $("sig").classList.toggle("ens", n === 3); marcaPasos();
   if (foco) { document.querySelector(".pasos").scrollIntoView({ block: "nearest" }); $(`paso${n}`).querySelector("input:not([type=radio],[type=checkbox]),input:checked")?.focus({ preventScroll: true }); }
 }
@@ -254,7 +275,7 @@ async function contratar() {
 todos("[data-paso]").forEach(b => b.onclick = () => +b.dataset.paso === 4 ? contratar() : irA(+b.dataset.paso, true));
 $("atras").onclick = () => irA(paso - 1, true); $("tira2").onclick = verEstudio;
 $("ensena1").onclick = $("ensena2").onclick = () => { if (D) ensena(D); };
-$("sig").onclick = () => { const x = bien(FALTA[paso]); if (x !== true) { $("ep").textContent = x.message; $("ep").hidden = false; if (x.i) $(x.i).focus(); return; } if (paso === 3) contratar(); else irA(paso + 1, true); };
+$("sig").onclick = () => { const x = bien(FALTA[paso]); if (x !== true) { if (x.j != null) { V.va(x.j); pinta(); } $("ep").textContent = x.message; $("ep").hidden = false; if (x.i) $(x.i).focus(); return; } if (paso === 3) contratar(); else irA(paso + 1, true); };
 $("f").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input:not([type=radio],[type=checkbox])")) $("sig").click(); });
 
 // ---------- Portada: estudios guardados ----------
@@ -269,7 +290,7 @@ async function busca(mas) {
 const RES = { pendiente: "¿Contrató?", firma: "Enviado a firma", contratado: "Contratado", perdido: "Perdido", excluido: "No cuenta" };
 function tarjeta(h) {
   const m = marca(h.compania), d = dibujos[m], fin = new Date(`${h.fecha}T12:00:00`); fin.setDate(fin.getDate() + DIAS); const f = h.hasta && h.hasta < iso(fin) ? new Date(`${h.hasta}T12:00:00`) : fin, viva = iso(f) >= iso(new Date());
-  return `<li class="tj ${h.resultado || ""}"><div class="a"><i class="${d?.claro ? "os" : ""}">${d ? `<img alt="${esc(h.compania)}" src="${LOGOS[m]}">` : esc(h.compania)}</i><span><span class="et ${h.k}">${h.k === "gas" ? "Gas" : "Luz"}</span> ${h.s === "negocio" ? `<span class="et">Negocio</span>` : ""}</span></div>
+  return `<li class="tj ${h.resultado || ""}"><div class="a"><i class="${d?.claro ? "os" : ""}">${d ? `<img alt="${esc(h.compania)}" src="${LOGOS[m]}">` : esc(h.compania)}</i><span>${h.n ? `<span class="et">${h.n} ${h.n === 1 ? "suministro" : "suministros"}</span>` : `<span class="et ${h.k}">${h.k === "gas" ? "Gas" : "Luz"}</span>`} ${h.s === "negocio" ? `<span class="et">Negocio</span>` : ""}</span></div>
 <div><h3>${esc(h.nombre)}</h3><p>${esc(h.tarifa || h.oferta)}${h.de ? `<br><b>${esc(h.de)}</b>` : ""}</p></div><div class="ahr">${dinero(h.anual)} <small>menos al año</small></div>
 <p class="fe">${["firma", "contratado", "perdido", "excluido"].includes(h.resultado) ? "" : viva ? `Oferta válida hasta el <b>${corta(f)}</b><br>` : `<b class="no">La oferta venció el ${corta(f)}</b><br>`}Se borra el ${corta(new Date(h.caduca))}</p>
 <div class="bs"><button type="button" class="p" data-abre="${h.id}" aria-label="Abrir el de ${esc(h.nombre)}">Abrir</button>${h.resultado ? `<select data-marca="${h.id}" aria-label="En qué acabó el de ${esc(h.nombre)}">${Object.entries(RES).map(([v, t]) => `<option value="${v}"${v === h.resultado ? " selected" : ""}>${t}</option>`).join("")}</select>` : `<span class="s" style="align-self:center">No suma en las cifras</span>`}<button type="button" class="lk" data-dupla="${h.id}" aria-label="Duplicar el de ${esc(h.nombre)}">Duplicar</button><button type="button" class="lk" style="justify-self:end" data-quita="${h.id}" aria-label="Borrar el de ${esc(h.nombre)}">Borrar</button></div></li>`;
@@ -292,7 +313,8 @@ $("tarj").addEventListener("click", async e => {
   try {
     if (quita) { await pide(`comparativas/${quita}`, { method: "DELETE" }); if (copia?.id === quita) copia = null; if (abierta?.id === quita) vacia(); return await busca(); }
     const h = await trae(`comparativas/${a || dupla}`); await listo; abre(h);
-    if (dupla) { // el mismo cliente y la misma oferta, para otro suministro: cuenta aparte
+    if (dupla && h.suministros) { abierta = null; solicitud = ""; suministro = crypto.randomUUID().slice(0, 8); $("deson").textContent = `Copia del estudio de ${h.nombre}, con sus ${h.suministros.length} suministros. Cambia lo que necesites.`; $("deson").hidden = false; }
+    else if (dupla) { // el mismo cliente y la misma oferta, para otro suministro: cuenta aparte
       abierta = null; solicitud = ""; suministro = crypto.randomUUID().slice(0, 8); for (const i of CLIENTE) if (!["nombre", "nota"].includes(i)) $(i).value = ""; $("rl").value = ""; $("uno").checked = false; tipo(); $("deson").textContent = `Copia del estudio de ${h.nombre}. Pon la factura del otro suministro.`; $("deson").hidden = false;
     } else $("tit").textContent = h.nombre;
     muestra(dupla ? 2 : 3);
@@ -351,18 +373,24 @@ try { $("comparte").hidden = !navigator.canShare?.({ files: [new File(["x"], "x.
 $("f").addEventListener("input", e => {
   if (e.target.id !== "gestor" && e.target.id !== "telefono" && e.target.id !== "logo") { abierta = null; sucio = true; $("tit").textContent = "Nuevo estudio"; } $("ep").hidden = true;
   if (["k", "s"].includes(e.target.name) || ["logo", "peaje", "rl"].includes(e.target.id)) return;
-  if (e.target.closest("#ajuste")) { aMano = elegida !== "*"; elegida ??= "*"; }
+  if (e.target.closest("#ajuste")) { V.propia(); aMano = elegida !== "*"; elegida ??= "*"; }
   if (e.target.id === "gestor" || e.target.id === "telefono") guardaFirma();
   luego();
 });
-$("f").addEventListener("change", e => { if (["k", "s"].includes(e.target.name) || e.target.id === "peaje") { $("rl").value = ""; elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; tipo(); pinta(); } if (e.target.id === "rl") pinta(); });
+$("f").addEventListener("change", e => { if (["k", "s"].includes(e.target.name) || e.target.id === "peaje") { $("rl").value = ""; elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; V.ajena(); if (e.target.name === "s") V.repasa(); tipo(); pinta(); } if (e.target.id === "rl") pinta(); });
 $("f").addEventListener("submit", e => e.preventDefault());
 $("uno").addEventListener("change", () => { const v = ["c1", "c2", "c3"].map(num); if ($("uno").checked && v.some(x => x > 0) && !v.some(Number.isNaN)) pon("c1", +v.reduce((a, b) => a + (b || 0), 0).toFixed(2)); else if ($("c2").value || $("c3").value) $("c1").value = ""; tipo(); luego(); });
 todos("[name=v]").forEach(r => r.addEventListener("change", pinta));
 const CLIENTE = ["nombre", "p1", "p2", "c1", "c2", "c3", "kwh", "dias", "total", "ipot", "icon", "nota", "exc", "rea", "cont", ...SEIS.flatMap(i => [`kw${i}`, `kh${i}`])];
-const vacia = () => { olvidaContrato(); lista.limpia(); sola = null; clave++; contacto = {}; abierta = null; copia = null; sucio = false; suministro = ""; solicitud = ""; $("copia").textContent = ""; $("deson").hidden = true; $("tit").textContent = "Nuevo estudio"; $("pro").checked = false; $("rl").value = ""; for (const i of CLIENTE) $(i).value = ""; $("uno").checked = false; elegida = null; elige(null); elegida = null; $("ajuste").open = false; tipo(); };
+const vacia = () => { olvidaContrato(); lista.limpia(); sola = null; V.vacia(); clave++; contacto = {}; abierta = null; copia = null; sucio = false; suministro = ""; solicitud = ""; $("copia").textContent = ""; $("deson").hidden = true; $("tit").textContent = "Nuevo estudio"; $("pro").checked = false; $("rl").value = ""; for (const i of CLIENTE) $(i).value = ""; $("uno").checked = false; elegida = null; elige(null); elegida = null; $("ajuste").open = false; tipo(); };
 $("ej").onclick = () => { vacia(); const v = seis() ? { nombre: "Restaurante de ejemplo", kw1: "20", kw2: "20", kw3: "20", kw4: "20", kw5: "20", kw6: "25", kh1: "980", kh2: "1240", kh6: "1130", dias: "31", total: "940,50", exc: "18,40", rea: "0", cont: "12,30" }
   : k() === "luz" ? { nombre: "Cliente de ejemplo", p1: "4,6", p2: "4,6", c1: "80", c2: "65", c3: "115", dias: "30", total: "94,60" } : { nombre: neg() ? "Negocio de ejemplo" : "Cliente de ejemplo", kwh: neg() ? "6000" : "900", dias: "60", total: neg() ? "610,00" : "119,50" }; for (const i in v) $(i).value = v[i]; pinta(); irA(3); };
+
+// ---------- Varios suministros ----------
+const V = creaVarios({ foto, pon: ponFoto, opciones, elige, reune, logo: logoDe, quieto: () => !!abierta, pinta, toca: () => tocado(), paso: (n, j) => { V.va(j); irA(n, true); pinta(); },
+  tipo: () => k() === "gas" ? `Gas${rl() ? ` ${rl()}` : ""}` : neg() ? `Luz ${PEAJE[$("peaje").value]}` : "Luz", malFactura: () => { const x = bien(factura); return x === true ? null : x; },
+  // Otro igual: se quedan la potencia, el contador y los días. Uno nuevo empieza en blanco
+  limpia: igual => { for (const i of CLIENTE) if (!["nombre", "nota"].includes(i) && !(igual && /^(kw\d|p[12]|cont|dias)$/.test(i))) $(i).value = ""; $("uno").checked = false; $("pro").checked &&= igual; if (!igual) $("rl").value = ""; elegida = null; elige(null); elegida = null; aMano = false; $("ajuste").open = false; tipo(); } }, Falta);
 
 const listo = (async () => {
   const [marcaV, cerdito, t, pr, l, m, fi] = await Promise.all([imagen("/marca-verde.svg"), imagen("/cerdito.svg"), fetch("/tarifas.json", { cache: "no-cache" }).then(r => r.json()), fetch("/panel/precios").then(r => r.json()), fetch("/panel/logos").then(r => r.json()), fetch("/panel/ofertas").then(r => r.json()), fetch("/panel/firma").then(r => r.json()), medios(), fetch("/panel/comisiones").then(r => r.json()).then(d => { COM = d.lista || {}; }).catch(() => { })]); // sin comisiones, el estudio funciona igual

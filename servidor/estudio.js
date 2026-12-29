@@ -58,20 +58,27 @@ export async function caducanComparativas(env, ahora = Date.now()) {
   return env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
 }
 
+export const MAX_SUMINISTROS = 50;
+const escrito = l => l.length > 0 && l.length <= 80 && l.every(([k, v]) => /^[a-z0-9_]{1,20}$/.test(k) && typeof v === "string" && v.length <= 200);
 function comparativaValida(c) {
   if (!c || typeof c !== "object" || !texto(c.nombre, 60) || !texto(c.oferta, 100) || !numero(c.anual, 1e7) || !/^\d{4}-\d\d-\d\d$/.test(c.fecha) || !(c.hasta === null || /^\d{4}-\d\d-\d\d$/.test(c.hasta))) return null;
-  const campos = Object.entries(c.campos || {}); if (!campos.length || campos.length > 80 || !campos.every(([k, v]) => /^[a-z0-9_]{1,20}$/.test(k) && typeof v === "string" && v.length <= 200)) return null;
-  return { nombre: c.nombre, oferta: c.oferta, anual: c.anual, fecha: c.fecha, hasta: c.hasta, campos: Object.fromEntries(campos) };
+  const campos = Object.entries(c.campos || {}); if (!escrito(campos)) return null;
+  const r = { nombre: c.nombre, oferta: c.oferta, anual: c.anual, fecha: c.fecha, hasta: c.hasta, campos: Object.fromEntries(campos) };
+  if (c.suministros === undefined) return r;
+  // Varios suministros: lo escrito en cada uno. entra: los que ahorran y van en el estudio
+  if (!Array.isArray(c.suministros) || !c.suministros.length || c.suministros.length > MAX_SUMINISTROS) return null;
+  r.suministros = []; for (const s of c.suministros) { const e = Object.entries(s?.e || {}); if (!texto(s?.nombre, 40) || !numero(Math.abs(s.anual), 1e7) || !escrito(e)) return null; r.suministros.push({ nombre: s.nombre, ...s.propia === true ? { propia: true } : {}, ...s.fuera === true ? { fuera: true } : {}, entra: s.entra === true, anual: s.anual, e: Object.fromEntries(e) }); }
+  r.energias = [...new Set(r.suministros.filter(s => s.entra).map(s => s.e.k === "gas" ? "gas" : "luz"))].join(" "); return r.energias ? r : null;
 }
 const ORDEN = { "": "c.creada DESC", ahorro: "json_extract(c.datos, '$.anual') DESC, c.creada DESC", borra: "c.creada", nombre: "c.busca" }, TARJETAS = 24;
 // Una página de tarjetas, sin los datos de la factura: esos se piden al abrir cada estudio
 async function listaComparativas(env, url, y) {
   const v = k => url.searchParams.get(k) || "", desde = Date.now() - PLAZO, de = filtroDe(y, v("de"), "c.canal"), base = `FROM comparativas c LEFT JOIN resultados r ON r.ref = c.id WHERE c.creada >= ? AND ${suyo(y, "c.canal")}`;
-  const donde = `${base} AND ${de.sql} AND ? IN ('', CASE json_extract(c.datos, '$.campos.k') WHEN 'gas' THEN 'gas' ELSE 'luz' END) AND ? IN ('', CASE json_extract(c.datos, '$.campos.s') WHEN 'negocio' THEN 'negocio' ELSE 'hogar' END) AND ? IN ('', r.resultado) AND ${contiene("c.busca")}`;
+  const donde = `${base} AND ${de.sql} AND instr(CASE json_extract(c.datos, '$.campos.k') WHEN 'gas' THEN 'gas' WHEN 'varios' THEN json_extract(c.datos, '$.energias') ELSE 'luz' END, ?) > 0 AND ? IN ('', CASE json_extract(c.datos, '$.campos.s') WHEN 'negocio' THEN 'negocio' ELSE 'hogar' END) AND ? IN ('', r.resultado) AND ${contiene("c.busca")}`;
   const datos = [desde, y.v, de.v, uno(v("k"), ["luz", "gas"]), uno(v("s"), ["hogar", "negocio"]), uno(v("r"), Object.keys(RESULTADO)), palabras(v("q"))];
   const [t, { n }] = await Promise.all([env.DB.prepare(`SELECT count(*) n, avg(json_extract(c.datos, '$.anual')) media, count(DISTINCT CASE r.resultado WHEN 'contratado' THEN r.grupo END) contratados, count(DISTINCT CASE r.resultado WHEN 'firma' THEN r.grupo END) firma ${base}`).bind(desde, y.v).first(), env.DB.prepare(`SELECT count(*) n ${donde}`).bind(...datos).first()]);
-  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, c.datos, r.resultado ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
-  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, caduca: r.creada + PLAZO }; }) });
+  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, json_remove(c.datos, '$.suministros') datos, (SELECT count(*) FROM json_each(c.datos, '$.suministros') j WHERE json_extract(j.value, '$.entra') = 1) suministros, r.resultado ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
+  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", n: r.suministros, s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, caduca: r.creada + PLAZO }; }) });
 }
 // Cómo va cada uno: sale de la estadística, que no lleva nombres de clientes y sigue ahí cuando se borran los estudios.
 // Quien tiene gente a su cargo lleva sumado lo de su gente. Cada uno ve solo su rama
@@ -107,7 +114,7 @@ async function comparativas(req, env, url, p, y) {
   }
   if (req.method === "DELETE") { if (!hay) return json({ ok: true }); await quitaEstudio(env, p[1]); await env.DB.prepare("DELETE FROM comparativas WHERE id = ?").bind(p[1]).run(); return json({ ok: true }); }
   if (req.method !== "PUT") return json({ error: "No permitido." }, 405);
-  if (!(Number(req.headers.get("content-length")) <= 12000)) return json({ error: "Comparativa no válida." }, 413);
+  if (!(Number(req.headers.get("content-length")) <= 200000)) return json({ error: "Comparativa no válida." }, 413); // 50 suministros caben de sobra
   const c = comparativaValida(await req.json().catch(() => null)); if (!c) return json({ error: "No se ha podido guardar la comparativa." }, 400);
   await env.DB.prepare("INSERT INTO comparativas (id, creada, datos, canal) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET datos = excluded.datos").bind(p[1], Date.now(), JSON.stringify(c), hay ? hay.canal : y.id).run();
   await anotaEstudio(env, p[1], c, hay ? hay.canal : y.id).catch(x => console.error("análisis", x.message));
