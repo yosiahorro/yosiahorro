@@ -23,7 +23,7 @@ Empaquetar con esbuild 0.28.2, `--bundle --minify --format=esm --platform=browse
 
 ## Estudio personalizado (/panel/estudio)
 
-Herramienta privada para hacer el estudio de un cliente en PDF o imagen. `servidor/estudio.js` sirve los archivos de `web/panel/` después de comprobar el acceso, porque `/panel/*` pasa antes por el servidor. El cálculo y el dibujo se hacen en el navegador. Al descargar o compartir se guarda una copia de lo escrito en la tabla `comparativas` de D1 (migración 0004), que la tarea de cada hora borra a los 7 días. Los logotipos de las compañías se guardan en la tabla `ajustes` de D1, con la clave `logo:<compañía>`.
+Herramienta privada para hacer el estudio de un cliente en PDF o imagen. `servidor/estudio.js` sirve los archivos de `web/panel/` después de comprobar el acceso, porque `/panel/*` pasa antes por el servidor. El cálculo y el dibujo se hacen en el navegador. Al descargar o compartir se guarda una copia de lo escrito en la tabla `comparativas` de D1 (migración 0004), que la tarea de cada hora borra a los 7 días. Si el cliente contrata, a los 30 desde que se marcó, con un tope de 37 desde que se guardó: lo decide `vive()` en `servidor/estudio.js`. Los logotipos de las compañías se guardan en la tabla `ajustes` de D1, con la clave `logo:<compañía>`.
 Las tarifas del Excel, también las de negocio, salen de `/panel/precios`, detrás del acceso. Se leen de la tabla `ajustes`, clave `tarifas:panel`. Cada mes hay que cargar ahí `privado/tarifas-panel.json`, que escribe `actualizar.py` y nunca se sube a la web ni a GitHub. En hogar, si `web/tarifas.json` tiene una fecha más nueva, manda la web. El campo opcional `aviso` solo lo ve quien usa el panel. Con `variable: true` o `duracion: 0` (y, si se sabe, `cambia: "mensual"` y `mesPrecio: "AAAA-MM"`), el estudio dice que el precio puede cambiar y que el ahorro es el de los precios de ese mes, o de hoy si no se indica. En gas se filtra por peaje, elegido o calculado con el consumo.
 También se puede escribir una oferta a mano y guardarla en `ajustes` con la clave `oferta:<id>`: solo precios y condiciones. En 3.0TD y 6.1TD los excesos, la reactiva y el contador se copian de la factura y son iguales en la oferta.
 Las cuentas están en `web/panel/calculo.js`, que también usa el servidor. `web/app.js` lleva su propia copia: si cambian los impuestos, hay que cambiar los dos.
@@ -110,14 +110,14 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 ## Clientes, firmas y listas del panel
 
-- **Clientes** (`listaClientes` en `servidor/clientes.js`) solo enseña a quien tiene un resultado `firma` (enviado a firma) o `contratado`, venga de la tabla `clientes`, de una solicitud o de un estudio. Cada persona sale una vez: la ficha manda sobre su solicitud y la solicitud sobre el estudio hecho desde ella (`campos.solicitud`). No se borra a nadie ni se guarda nada más tiempo: cuando se borran los datos de un estudio (7 días) o de una solicitud (`DIAS`), deja de salir.
+- **Clientes** (`listaClientes` en `servidor/clientes.js`) solo enseña a quien tiene un resultado `firma` (enviado a firma) o `contratado`, venga de la tabla `clientes`, de una solicitud o de un estudio. Cada persona sale una vez: la ficha manda sobre su solicitud y la solicitud sobre el estudio hecho desde ella (`campos.solicitud`). Cuando se borran los datos de un estudio (7 días, o 30 desde el contrato) o de una solicitud (`DIAS`), deja de salir.
 - **Avisos > Apuntados** (`/panel/avisos/personas`) son todos los que marcaron la casilla, también quien solo preguntó. A todos se les sigue buscando ahorro.
 - `firma` es un valor más de `resultados.resultado`, sin migración. No cuenta como contrato. Al marcar un estudio se marca también su solicitud. Una versión anterior del servidor lo enseñaría sin nombre: antes de volver atrás, pasar los `firma` a `pendiente`.
 - Las piezas comunes de las páginas (tira de cifras, etiquetas, filas) están en `servidor/pagina.js`. Pruebas: `servidor/clientes.test.js`.
 
 ## Conservar a los contratados (apagado)
 
-`CONSERVA_MESES` en `wrangler.jsonc`. Vacío o 0, todo se borra como siempre. Con un número, al borrarse sola la solicitud (`DIAS`) o el estudio (7 días) de alguien marcado como contratado queda una ficha en `clientes` con nombre, contacto, tarifa, día del contrato, permanencia y quién lo lleva. Nunca DNI, IBAN, CUPS, dirección, firma, factura ni consumo. Se borra al cumplirse los meses desde el contrato, o a mano.
+`CONSERVA_MESES` en `wrangler.jsonc`. Vacío o 0, todo se borra como siempre. Con un número, al borrarse sola la solicitud (`DIAS`) o el estudio (30 días desde el contrato) de alguien marcado como contratado queda una ficha en `clientes` con nombre, contacto, tarifa, día del contrato, permanencia y quién lo lleva. Nunca DNI, IBAN, CUPS, dirección, firma, factura ni consumo. Se borra al cumplirse los meses desde el contrato, o a mano.
 
 - La ficha no tiene permiso para avisos (`consentimiento` sin `texto`): no sale en Apuntados ni se le escribe.
 - Quien se da de baja de los avisos y tiene contrato pierde el permiso y sigue como cliente.

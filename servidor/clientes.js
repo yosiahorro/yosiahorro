@@ -3,7 +3,7 @@
 import { cabe, anual, anualFactura, consumoValido, slug } from "./calculo.js";
 import { diaES, envia, euros, hoyES, mensaje, nombreDe, puedeEnviar, recogeBajas, sumaMeses } from "./correo.js";
 import { botones, etResultado, marcaSolicitud } from "./analisis.js";
-import { DIAS_COMPARATIVA } from "./estudio.js";
+import { DIAS_COMPARATIVA, DIAS_CONTRATADO, vive } from "./estudio.js";
 import { cajaPase, deQuien, filtroDe, opcionesDe, suyo } from "./equipo.js";
 import { cabecera, contiene, filtros, hoja, palabras, pie, uno, vuelta } from "./lista.js";
 import { cifras, esc, et, fecha, fila as filaDe, llama, pagina, vacio } from "./pagina.js";
@@ -60,9 +60,9 @@ export async function conservaSolicitud(env, id) {
   const d = JSON.parse(s.datos); await guardaContrato(env, { ...s, nombre: d.nombre || d.titular?.nombre || "", correo: d.correo || "", telefono: d.telefono || "", tarifa: d.tarifa?.datos || null, dia: s.cerrado || hoyES() });
 }
 // Lo mismo con los estudios que están a punto de borrarse. Del estudio solo hay nombre y tarifa
-export async function conservaEstudios(env, antesDe) {
+export async function conservaEstudios(env, cuales) {
   if (!conserva(env)) return;
-  const { results } = await env.DB.prepare("SELECT c.id, c.canal, c.datos, r.energia, r.ambito, r.cerrado, s.id sol, (SELECT resultado FROM resultados WHERE ref = s.id) acabo, (SELECT 1 FROM clientes k WHERE k.id = json_extract(c.datos, '$.campos.solicitud') AND (k.canal IS c.canal OR c.canal IS NULL)) ya FROM comparativas c JOIN resultados r ON r.ref = c.id LEFT JOIN solicitudes s ON s.id = json_extract(c.datos, '$.campos.solicitud') AND (s.canal IS c.canal OR c.canal IS NULL) WHERE c.creada < ? AND r.resultado = 'contratado'").bind(antesDe).all();
+  const { results } = await env.DB.prepare(`SELECT c.id, c.canal, c.datos, r.energia, r.ambito, r.cerrado, s.id sol, (SELECT resultado FROM resultados WHERE ref = s.id) acabo, (SELECT 1 FROM clientes k WHERE k.id = json_extract(c.datos, '$.campos.solicitud') AND (k.canal IS c.canal OR c.canal IS NULL)) ya FROM comparativas c JOIN resultados r ON r.ref = c.id LEFT JOIN solicitudes s ON s.id = json_extract(c.datos, '$.campos.solicitud') AND (s.canal IS c.canal OR c.canal IS NULL) WHERE ${cuales} AND r.resultado = 'contratado'`).all();
   for (const e of results) {
     if (e.acabo === "contratado" || e.ya) continue; // ya sale por su solicitud: se guardará a su tiempo o ya está guardada
     const { nombre, campos: f } = JSON.parse(e.datos), n = v => Number(String(v || "").replace(",", ".")) || 0;
@@ -205,22 +205,22 @@ const quienEs = c => c.nombre || c.correo || c.telefono;
 // Clientes son solo los que tienen un contrato enviado a firma o ya contratado, vengan de donde vengan: apuntados a los avisos, solicitudes o estudios.
 // Quien solo pidió información está en Solicitudes y, si marcó la casilla, en Avisos > Apuntados. Cada persona sale una vez:
 // la ficha de avisos manda sobre su solicitud, y la solicitud sobre el estudio que se hizo desde ella
-const LISTA = `WITH firmes AS (SELECT * FROM resultados WHERE resultado IN ('firma', 'contratado') AND ref IS NOT NULL),
+const LISTA = () => `WITH firmes AS (SELECT * FROM resultados WHERE resultado IN ('firma', 'contratado') AND ref IS NOT NULL),
   fichas AS (SELECT *, json_extract(consentimiento, '$.solicitud') sol FROM clientes),
   l AS (
     SELECT 'cliente' de, c.id, NULL rid, c.canal, CASE f.resultado WHEN 'firma' THEN 'firma' ELSE 'contratado' END estado, CASE f.resultado WHEN 'firma' THEN f.cerrado ELSE coalesce(c.contratada, f.cerrado) END dia, c.nombre, c.telefono, c.correo, c.energia, coalesce(f.ambito, json_extract(c.consentimiento, '$.ambito'), 'hogar') ambito, c.tarifa, '' oferta, c.modo, c.busca, c.contratada, c.permanencia FROM fichas c LEFT JOIN firmes f ON f.ref = c.sol WHERE c.contratada IS NOT NULL OR c.estado = 'contratado' OR f.ref IS NOT NULL
     UNION ALL SELECT 'solicitud', s.id, f.id, s.canal, f.resultado, f.cerrado, coalesce(json_extract(s.datos, '$.nombre'), json_extract(s.datos, '$.titular.nombre'), ''), json_extract(s.datos, '$.telefono'), coalesce(json_extract(s.datos, '$.correo'), ''), f.energia, f.ambito, NULL, f.oferta, s.modo, s.busca, NULL, NULL FROM firmes f JOIN solicitudes s ON s.id = f.ref WHERE f.clase <> 'estudio' AND s.id NOT IN (SELECT sol FROM fichas WHERE sol IS NOT NULL)
-    UNION ALL SELECT 'estudio', c.id, f.id, c.canal, f.resultado, f.cerrado, json_extract(c.datos, '$.nombre'), '', '', f.energia, f.ambito, NULL, f.oferta, 'real', c.busca, NULL, NULL FROM firmes f JOIN comparativas c ON c.id = f.ref WHERE f.clase = 'estudio' AND c.creada >= ?
+    UNION ALL SELECT 'estudio', c.id, f.id, c.canal, f.resultado, f.cerrado, json_extract(c.datos, '$.nombre'), '', '', f.energia, f.ambito, NULL, f.oferta, 'real', c.busca, NULL, NULL FROM firmes f JOIN comparativas c ON c.id = f.ref WHERE f.clase = 'estudio' AND ${vive("c")}
       AND NOT EXISTS (SELECT 1 FROM firmes g JOIN solicitudes s ON s.id = g.ref WHERE g.ref = json_extract(c.datos, '$.campos.solicitud') AND (s.canal IS c.canal OR c.canal IS NULL)))`;
 const deGas = "CASE energia WHEN 'gas' THEN 'gas' ELSE 'luz' END";
 
 async function listaClientes(env, url, y) {
-  const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "canal"), f = { ver: uno(v("ver"), ["firma", "contratado"]), q: v("q").trim().slice(0, 100), energia: uno(v("energia"), ["luz", "gas"]), para: uno(v("para"), ["hogar", "negocio"]), de: de.de }, viven = Date.now() - DIAS_COMPARATIVA * DIA, hoy = hoyES();
+  const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "canal"), f = { ver: uno(v("ver"), ["firma", "contratado"]), q: v("q").trim().slice(0, 100), energia: uno(v("energia"), ["luz", "gas"]), para: uno(v("para"), ["hogar", "negocio"]), de: de.de }, hoy = hoyES();
   const mio = `FROM l WHERE ${suyo(y, "canal")}`, pasa = `${de.sql} AND ? IN ('', ${deGas}) AND ? IN ('', ambito) AND ${contiene("busca")}`, datos = [de.v, f.energia, f.para, palabras(f.q)];
   // Sin nombre: se borraron los datos del estudio o de la solicitud y nadie ha dicho si al final firmó
-  const [{ results: cs }, sin] = await Promise.all([env.DB.prepare(`${LISTA} SELECT estado, count(*) todos, coalesce(sum(dia >= ?), 0) mes, coalesce(sum(${pasa}), 0) n ${mio} GROUP BY 1`).bind(viven, `${hoy.slice(0, 8)}01`, ...datos, y.v).all(), env.DB.prepare(`SELECT count(*) n FROM resultados WHERE resultado = 'firma' AND ref IS NULL AND ${suyo(y, "canal")}`).bind(y.v).first()]);
+  const [{ results: cs }, sin] = await Promise.all([env.DB.prepare(`${LISTA()} SELECT estado, count(*) todos, coalesce(sum(dia >= ?), 0) mes, coalesce(sum(${pasa}), 0) n ${mio} GROUP BY 1`).bind(`${hoy.slice(0, 8)}01`, ...datos, y.v).all(), env.DB.prepare(`SELECT count(*) n FROM resultados WHERE resultado = 'firma' AND ref IS NULL AND ${suyo(y, "canal")}`).bind(y.v).first()]);
   const x = e => cs.find(r => r.estado === e) || { todos: 0, mes: 0, n: 0 }, F = x("firma"), S = x("contratado"), n = { "": F.n + S.n, firma: F.n, contratado: S.n }, h = hoja(n[f.ver], v("p")), hay = F.todos + S.todos;
-  const { results } = await env.DB.prepare(`${LISTA} SELECT * ${mio} AND ${pasa} AND ? IN ('', estado) ORDER BY estado = 'contratado', CASE estado WHEN 'firma' THEN dia END, dia DESC, nombre, id LIMIT ? OFFSET ?`).bind(viven, y.v, ...datos, f.ver, h.por, h.salta).all();
+  const { results } = await env.DB.prepare(`${LISTA()} SELECT * ${mio} AND ${pasa} AND ? IN ('', estado) ORDER BY estado = 'contratado', CASE estado WHEN 'firma' THEN dia END, dia DESC, nombre, id LIMIT ? OFFSET ?`).bind(y.v, ...datos, f.ver, h.por, h.salta).all();
   const gente = opcionesDe(y), aqui = `clientes?${filtros({ ...f, p: h.p > 1 ? h.p : "" })}`, u = { cliente: "/panel/clientes/", solicitud: "/panel/", estudio: "/panel/estudio#abre=" };
   const filas = results.map(c => {
     const o = JSON.parse(c.tarifa || "null"), q = deQuien(y, c.canal), falta = c.de === "cliente" && c.estado === "contratado" && !c.contratada, dias = c.dia ? Math.round((Date.parse(hoy) - Date.parse(c.dia)) / DIA) : 0;
@@ -231,7 +231,7 @@ async function listaClientes(env, url, y) {
   }).join("");
   return pagina("Clientes", `<div class="cab"><h1>Clientes</h1><a class="bt" href="/panel/avisos/personas">Apuntados a los avisos</a></div>${hay ? cifras([[F.todos, "enviados a firma", "/panel/clientes?ver=firma"], [S.todos, S.todos === 1 ? "contratado" : "contratados", "/panel/clientes?ver=contratado"], [S.mes, "contratados este mes"]]) + cabecera("/panel/clientes", f, "Nombre, teléfono, compañía…", ["ver", [["", "Todos", n[""]], ["firma", "Enviados a firma", n.firma], ["contratado", "Contratados", n.contratado]]], [["energia", "Energía", [["", "Luz y gas"], ["luz", "Luz"], ["gas", "Gas"]]], ["para", "Para", [["", "Todos"], ["hogar", "Hogar"], ["negocio", "Negocio"]]], ...gente.length ? [["de", "De quién", gente]] : []]) : ""}${sin.n ? `<p class="av">${sin.n === 1 ? "Hay 1 enviado a firma" : `Hay ${sin.n} enviados a firma`} sin nombre, porque sus datos ya se borraron. <a href="/panel/analisis/marcar?ver=firma">Di en qué ${sin.n === 1 ? "acabó" : "acabaron"}</a></p>` : ""}
 ${filas ? `<ul class="fs">${filas}</ul>${pie("/panel/clientes", f, h, n[f.ver])}` : hay ? vacio("Ninguno coincide", "Prueba con otra palabra o quita algún filtro.") : vacio("Todavía no hay clientes", "Aparecen aquí al marcar una solicitud o un estudio como «Enviado a firma» o «Contratado».")}
-<p class="s" style="margin-top:28px;max-width:80ch">Aquí solo están los enviados a firma y los contratados. ${conserva(env) ? `De los contratados se guarda lo básico ${conserva(env)} meses desde el contrato, sin documentos. Los enviados a firma dejan` : "Los que vienen de un estudio dejan"} de salir a los ${DIAS_COMPARATIVA} días${conserva(env) ? " si vienen de un estudio" : ""} y ${conserva(env) ? "a los" : "los de una solicitud a los"} ${Number(env.DIAS)}${conserva(env) ? " si vienen de una solicitud" : ""}, cuando se borran sus datos. ${conserva(env) ? "" : "Los apuntados a los avisos siguen más tiempo."}</p>`);
+<p class="s" style="margin-top:28px;max-width:80ch">Aquí solo están los enviados a firma y los contratados. Los datos de una solicitud se borran a los ${Number(env.DIAS)} días. Los de un estudio, a los ${DIAS_COMPARATIVA}, o a los ${DIAS_CONTRATADO} desde que lo marcas como contratado. ${conserva(env) ? `De los contratados queda lo básico ${conserva(env)} meses desde el contrato, sin documentos.` : "Los apuntados a los avisos siguen más tiempo."}</p>`);
 }
 
 // Todos los que marcaron la casilla de avisos, sean clientes o solo preguntaran: a estos se les busca ahorro

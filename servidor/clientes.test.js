@@ -78,7 +78,7 @@ test("marcar devuelve a la misma lista y nunca a otra web; una firma sin nombre 
 });
 
 // Hace pasar el tiempo: el estudio y las solicitudes cumplen su plazo
-const DIA = 864e5, vence = async ({ env, db }) => { db.exec(`UPDATE solicitudes SET creada = ${Date.now() - 70 * DIA}, avisada = 1; UPDATE comparativas SET creada = ${Date.now() - 8 * DIA}`); await limpia(env); await caducanComparativas(env); await caducan(env); };
+const DIA = 864e5, vence = async ({ env, db }) => { db.exec(`UPDATE solicitudes SET creada = ${Date.now() - 70 * DIA}, avisada = 1; UPDATE comparativas SET creada = ${Date.now() - 38 * DIA}`); await limpia(env); await caducanComparativas(env); await caducan(env); };
 const SECRETOS = { nif: "12345678Z", iban: "ES9121000418450200051332", firma: "data:image/png;base64,SECRETA", suministro: { cups: "ES0021000000000001RK", calle: "Calle Secreta", numero: "1", cp: "33201", municipio: "Gijón" }, correo: "p@example.com", tarifa: { energia: "luz", ambito: "hogar", datos: { compania: "Cia", tarifa: "T", potencia: [0.1, 0.05], consumo: [0.12], duracion: 12, permanencia: 12 } } };
 
 test("apagado, los contratados se borran como siempre", async () => {
@@ -116,4 +116,14 @@ test("encendido, un estudio no toca la ficha ni la solicitud de otro canal, y no
   await est(30, CANAL, { solicitud: U(10) }); await est(31, CANAL, { solicitud: U(11) }); for (const n of [30, 31]) await marcaEst(n, "contratado", CANAL); await marca(12, "contratado"); await vence(e);
   assert.equal(db.prepare("SELECT contratada FROM clientes WHERE id = ?").get(U(20)).contratada, null); assert.deepEqual(await lista("", OTRO), []); assert.deepEqual((await lista("", CANAL)).sort(), ["Estudio30", "Estudio31", "Persona12"]);
   await est(32, CANAL, { solicitud: U(12) }); await marcaEst(32, "contratado", CANAL); await vence(e); assert.equal((await lista()).length, 3);
+});
+
+test("el estudio de quien contrata dura 30 días desde que se marca; los demás, 7", async () => {
+  const e = await monta(), { est, marcaEst, lista, pide, db, env } = e, hace = (n, dias) => db.prepare("UPDATE comparativas SET creada = ? WHERE id = ?").run(Date.now() - dias * DIA, U(n)), dia = n => new Date(Date.now() - n * DIA).toLocaleDateString("en-CA", { timeZone: "Europe/Madrid" });
+  const cerrado = (n, dias) => db.prepare("UPDATE resultados SET cerrado = ? WHERE ref = ?").run(dia(dias), U(n)), quedan = async () => { await caducanComparativas(env); return db.prepare("SELECT id FROM comparativas ORDER BY id").all().map(x => Number(x.id.slice(-2))); }, api = async () => JSON.parse((await pide(JEFE, "/panel/comparativas")).t);
+  for (let n = 30; n < 35; n++) await est(n, CANAL); await marcaEst(30, "contratado"); await marcaEst(31, "firma"); await marcaEst(32, "perdido"); await marcaEst(34, "contratado");
+  for (let n = 30; n < 34; n++) hace(n, 8); assert.deepEqual((await lista("", CANAL)).sort(), ["Estudio30", "Estudio34"]); const a = await api(); assert.equal(a.n, 2); assert.equal(a.resumen.contratados, 2);
+  assert.equal(new Date(a.lista.find(x => x.id === U(30)).caduca).toISOString().slice(0, 10), new Date(Date.parse(dia(0)) + 30 * DIA).toISOString().slice(0, 10)); assert.equal((await pide(CANAL, `/panel/comparativas/${U(30)}`)).estado, 200); assert.equal((await pide(CANAL, `/panel/comparativas/${U(31)}`)).estado, 404); assert.equal((await pide(OTRO, `/panel/comparativas/${U(30)}`)).estado, 404);
+  assert.deepEqual(await quedan(), [30, 34]); hace(30, 36); cerrado(30, 29); assert.deepEqual(await quedan(), [30, 34]); cerrado(30, 30); assert.deepEqual(await quedan(), [34]);
+  hace(34, 38); assert.deepEqual(await quedan(), []); assert.deepEqual(await lista(), []); // volver a marcarlo no lo alarga sin fin
 });
