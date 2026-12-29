@@ -63,6 +63,47 @@ if (esApp) {
   addEventListener("offline", sin); addEventListener("online", () => quita("conexion")); if (!navigator.onLine) sin();
 }
 
+// ---------- Aspecto de móvil ----------
+// La misma condición que la hoja movil.css, que se lee de su enlace
+const hojaMovil = document.querySelector('link[href="/app/movil.css"]');
+if (esApp && hojaMovil && matchMedia(hojaMovil.media).matches) {
+  const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.cookie = "ys-abierta=1; path=/panel; max-age=1800; secure; samesite=strict";
+  document.querySelector('meta[name="viewport"]')?.setAttribute("content", "width=device-width,initial-scale=1,viewport-fit=cover");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#052a1b");
+  const nav = document.querySelector("header nav"), mas = document.querySelector(".app-mas"), menu = v => { nav.classList.toggle("abierto", v); mas.setAttribute("aria-expanded", v); };
+  if (nav && mas) {
+    mas.onclick = () => menu(!nav.classList.contains("abierto"));
+    document.addEventListener("click", e => { if (nav.classList.contains("abierto") && !nav.contains(e.target)) { e.preventDefault(); e.stopPropagation(); menu(false); } }, true);
+    addEventListener("pageshow", () => menu(false)); addEventListener("keydown", e => { if (e.key === "Escape") menu(false); });
+  }
+  // Los filtros se guardan detrás de un botón, y quedan a la vista si hay alguno puesto
+  for (const f of document.querySelectorAll("form.bus, #fil")) {
+    const puestos = () => [...f.querySelectorAll("select")].some(s => s.value), b = boton("Filtros", () => { f.classList.toggle("ab"); b.setAttribute("aria-expanded", f.classList.contains("ab")); });
+    if (!f.querySelector("select")) continue;
+    b.className = "app-fil"; f.classList.toggle("ab", puestos()); b.setAttribute("aria-expanded", puestos()); f.querySelector(".q")?.after(b);
+  }
+  // El ahorro sube contando desde la cifra anterior
+  const cifra = document.getElementById("tira1"); let va = 0, cuenta = 0;
+  if (cifra && !quieto) {
+    const lee = t => Number(t.replace(/[^\d,-]/g, "").replace(",", ".")) || 0, mira = new MutationObserver(() => {
+      const fin = cifra.textContent, a = va, z = lee(fin); if (a === z) return; va = z; const yo = ++cuenta, t0 = performance.now();
+      const pon = t => { cifra.textContent = t; mira.takeRecords(); }, paso = t => { if (yo !== cuenta) return; const x = Math.min(1, (t - t0) / 700), y = 1 - (1 - x) ** 3; pon(x < 1 ? `${Math.round(a + (z - a) * y).toLocaleString("es-ES")} €` : fin); if (x < 1) requestAnimationFrame(paso); };
+      requestAnimationFrame(paso);
+    });
+    mira.observe(cifra, { childList: true });
+  }
+  // Un contrato se celebra. Los botones de las fichas recargan la página, así que se apunta y sale en la siguiente
+  window.celebra = () => {
+    document.querySelector(".app-fiesta")?.remove(); const f = el("div", { className: "app-fiesta" }, el("div", {}, el("img", { src: "/cerdito.svg", alt: "" }), el("b", { textContent: "¡Contrato conseguido!" })));
+    f.setAttribute("role", "status"); if (!quieto) for (let i = 0; i < 36; i++) { const c = el("i"); c.style.cssText = `left:${(i * 37 + 11) % 100}%;--d:${(i * 53 % 60) / 100}s;--x:${(i * 29 % 120) - 60}px;--g:${i * 97 % 720 + 360}deg;background:${["#1fe082", "#ffe27a", "#fff", "#ffd3cb"][i % 4]}`; f.append(c); }
+    document.body.append(f); setTimeout(() => f.remove(), 2600);
+  };
+  const FIESTA = "ys-fiesta";
+  document.addEventListener("submit", e => { if (e.submitter?.value === "contratado" || /\/contratado$/.test(e.target.getAttribute("action") || "")) try { sessionStorage.setItem(FIESTA, Date.now()); } catch { } });
+  try { const t = Number(sessionStorage.getItem(FIESTA)); sessionStorage.removeItem(FIESTA); const bien = [200, 0, undefined].includes(performance.getEntriesByType("navigation")[0]?.responseStatus); if (Date.now() - t < 15e3 && bien && !/^(No |Ya no|Esto ha)/.test(document.title)) window.celebra(); } catch { }
+}
+
 // ---------- iPhone y iPad ----------
 // Ahí la app no tiene botones de atrás ni de recargar, y abrir un archivo la deja sin salida (fallo 290847 de WebKit).
 // Los archivos van al menú Compartir, que también tiene «Guardar en Archivos»

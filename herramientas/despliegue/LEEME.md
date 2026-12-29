@@ -101,3 +101,6 @@ El panel se instala desde el navegador, sin tiendas. `servidor/app.js` añade a 
 - El manifiesto y los iconos están en `web/app/`, que es público, porque algunos móviles los piden sin identificarse.
 - En iPhone, descargar un archivo deja la app sin salida (fallo 290847 de WebKit). Por eso los archivos pasan por `window.guardaEnIphone`, que abre el menú Compartir. Una descarga nueva en el panel tiene que usarlo.
 - Las páginas de `pagina()` solo admiten el programa `/panel/app.js`: lo permite `politica()`.
+- En móvil y tablet, la app instalada carga además `web/app/movil.css` (condición `MOVIL`, en `servidor/app.js`): barra abajo o a la izquierda, tarjetas y animaciones. Solo es estilo sobre las mismas páginas; el navegador y el ordenador no la cargan. Un color o un tamaño de la app se cambia ahí. Se respeta "reducir movimiento".
+- La cookie `ys-abierta` (solo `/panel`, media hora) evita que la portada del cerdito salga en cada página.
+- "Enseñar al cliente" es `web/panel/ensena.js`: el mismo ahorro que el estudio, sin los avisos internos de la tarifa.

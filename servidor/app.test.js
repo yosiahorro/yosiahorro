@@ -18,6 +18,11 @@ test("el programa de la app no se guarda y solo lo recibe quien tiene acceso", a
   assert.equal((await pide(null, "/panel/app.js")).estado, 403); assert.equal((await pide(null, "/panel/app")).estado, 403);
 });
 
+test("la hoja de móvil solo se carga en la app, y la portada del cerdito no se repite", async () => {
+  const { pide } = await entorno(), { t } = await pide(JEFE, "/panel"); assert.match(t, /href="\/app\/movil\.css" media="\(display-mode:standalone\) and \(pointer:coarse\)"/); assert.ok(t.includes('<div class="app-abre"'));
+  assert.ok(!(await pide(JEFE, "/panel", { galleta: "a=1; ys-abierta=1" })).t.includes('<div class="app-abre"')); assert.equal((await pide(JEFE, "/panel/ensena.js")).estado, 200); assert.equal((await pide(null, "/panel/ensena.js")).estado, 403);
+});
+
 test("el manifiesto apunta a archivos que existen y no sale del panel", () => {
   const web = new URL("../web/", import.meta.url), m = JSON.parse(readFileSync(new URL("app/panel.webmanifest", web), "utf8"));
   assert.equal(m.display, "standalone"); for (const u of [m.start_url, m.scope, ...m.shortcuts.map(x => x.url)]) assert.ok(u.startsWith("/panel")); for (const i of m.icons) assert.ok(existsSync(new URL(i.src.slice(1), web)));

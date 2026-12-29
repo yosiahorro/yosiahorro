@@ -262,7 +262,7 @@ export async function panel(req, env, url, y) {
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1), y);
   if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return !y.jefe ? pagina("No existe", "<h1>No existe</h1>", 404) : facturas(req, env, url, p);
   if (p[0] === "app" && p.length === 1) return paginaApp();
-  if (["app.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
+  if (["app.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) return inicio(env, y);
   if (p[0] === "solicitudes" && p.length === 1) {
     const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "s.canal"), f = { ver: uno(v("ver"), ["nueva", "hecha"]), q: v("q").trim().slice(0, 100), tipo: uno(v("tipo"), Object.keys(TIPO)), r: uno(v("r"), Object.keys(RESULTADO)), de: de.de, orden: uno(v("orden"), ["antes"]), crm: y.jefe ? uno(v("crm"), ["mal"]) : "" };
@@ -328,7 +328,7 @@ export default {
       if (!/^\/panel(\/|$)/.test(url.pathname)) return Response.redirect(`${url.origin}/`, 302);
       const correo = await quien(req, env), y = correo && await identifica(req, env, correo);
       if (!y) return pagina("Acceso privado", "<h1>Acceso privado</h1>", 403);
-      return marcaNavegador(await conMenu(await panel(req, env, url, y), y, url));
+      return marcaNavegador(await conMenu(await panel(req, env, url, y), y, url, req));
     } catch (e) {
       if (e instanceof Fallo) return json({ error: e.message, ...(e.codigo ? { codigo: e.codigo } : {}) }, e.estado);
       console.error("error", url.pathname.split("/")[1], e.message);

@@ -1,5 +1,6 @@
 // Estudio personalizado del panel. Todo se calcula y se dibuja en este navegador; al servidor solo van los logotipos, las ofertas que se guardan, la firma y una copia de cada estudio descargado, durante 7 días.
 import { cabe, desglose, HIDPRO, REP, sinIVA, slug } from "./calculo.js";
+import { ensena } from "./ensena.js";
 import { bytes, ent, eur, hojaCuentas, imagen, medios, movil, nf, pagina, pdf } from "./dibujo.js";
 
 const DIAS = 3; // duración de la oferta: siempre 3 días, salvo que la tarifa venza antes
@@ -150,7 +151,7 @@ async function pinta() {
   try { d = reune(); if (d.anual < 1) { t1 = "Con esta oferta no ahorra"; t2 = d.anual <= -1 ? `Pagaría unos ${ent(-d.anual)} € más al año. Prueba con otra oferta.` : "Pagaría lo mismo que ahora. Prueba con otra oferta."; d = null; } }
   catch (x) { if (!(x instanceof Falta)) throw x; t2 = x.message; if (x.i) { $(x.i).setAttribute("aria-invalid", "true"); $("e").textContent = x.message; $("e").hidden = false; } }
   await listo; if (yo !== turno) return;
-  D = d; marcaPasos(); $("tira").hidden = !d; if (d) $("tira1").textContent = `${ent(d.anual)} €`; $("baja").disabled = $("comparte").disabled = !d; $("baja").textContent = vista() === "pdf" ? "Descargar PDF" : "Descargar imagen"; todos("#hoja canvas").forEach(c => c.remove()); $("vacio").hidden = !!d;
+  D = d; marcaPasos(); $("tira").hidden = !d; if (d) $("tira1").textContent = `${ent(d.anual)} €`; $("baja").disabled = $("comparte").disabled = $("ensena1").disabled = !d; $("baja").textContent = vista() === "pdf" ? "Descargar PDF" : "Descargar imagen"; todos("#hoja canvas").forEach(c => c.remove()); $("vacio").hidden = !!d;
   if (!d) { lienzos = []; $("v1").textContent = t1; $("v2").textContent = t2; return; }
   lienzos = vista() === "pdf" ? [pagina(d), hojaCuentas(d)] : [movil(d)]; lienzos.forEach((l, i) => { l.setAttribute("role", "img"); l.setAttribute("aria-label", `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año y ${ent(d.mensual)} € al mes con ${d.o.compania} ${d.o.tarifa}.${i ? " Segunda hoja, con las cuentas." : ""}`); $("hoja").append(l); });
   const av = [abierta && `Comparativa guardada el ${corta(dia())}. Si cambias algo, pasa a ser una nueva con fecha de hoy.`, d.plazo.n < DIAS && `Esta tarifa vence el ${d.plazo.fecha}, así que la oferta dura menos de ${DIAS} días.`, d.aviso && `Antes de enviarlo: ${d.aviso.toLowerCase()}.`, aMano && "Has cambiado a mano los precios o las condiciones de la oferta."].filter(Boolean); $("nota-est").textContent = av.join(" "); $("nota-est").hidden = !av.length;
@@ -228,6 +229,7 @@ function irA(n, foco) {
 const verEstudio = () => document.querySelector(".ver").scrollIntoView({ behavior: "smooth" });
 todos("[data-paso]").forEach(b => b.onclick = () => irA(+b.dataset.paso, true));
 $("atras").onclick = () => irA(paso - 1, true); $("tira2").onclick = verEstudio;
+$("ensena1").onclick = $("ensena2").onclick = () => { if (!D) return; const m = marca(D.o.compania); ensena(D, LOGOS[m] && { src: LOGOS[m], claro: dibujos[m]?.claro }); };
 $("sig").onclick = () => { const x = bien(FALTA[paso]); if (x !== true) { $("ep").textContent = x.message; $("ep").hidden = false; if (x.i) $(x.i).focus(); return; } if (paso === 3) verEstudio(); else irA(paso + 1, true); };
 $("f").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input:not([type=radio],[type=checkbox])")) $("sig").click(); });
 
@@ -258,7 +260,7 @@ let esperaBusca; $("fq").addEventListener("input", () => { clearTimeout(esperaBu
 $("fil").addEventListener("change", e => { if (e.target.id !== "fq") busca(); }); $("fil").addEventListener("submit", e => { e.preventDefault(); clearTimeout(esperaBusca); busca(); }); $("mas").onclick = () => busca(true);
 $("cuantos").addEventListener("click", e => { if (e.target.id !== "limpia") return; for (const k of ["q", "k", "s", "r", "de"]) $(FILTROS[k]).value = ""; busca(); });
 const falla = x => { $("cuantos").textContent = x.message; $("cuantos").scrollIntoView({ block: "center" }); };
-$("tarj").addEventListener("change", async e => { const id = e.target.dataset.marca; if (!id) return; try { await pide(`comparativas/${id}/resultado`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ r: e.target.value }) }); await busca(); } catch (x) { await busca(); falla(x); } });
+$("tarj").addEventListener("change", async e => { const id = e.target.dataset.marca, r = e.target.value; if (!id) return; try { await pide(`comparativas/${id}/resultado`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ r }) }); await busca(); if (r === "contratado") window.celebra?.(); } catch (x) { await busca(); falla(x); } });
 $("tarj").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return; const { abre: a, dupla, quita } = b.dataset;
   if (quita && !b.classList.contains("seg2")) { b.classList.add("seg2"); b.textContent = "Sí, borrar"; clearTimeout(seguro); seguro = setTimeout(() => { b.classList.remove("seg2"); b.textContent = "Borrar"; }, 4000); return; }
