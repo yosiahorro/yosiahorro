@@ -58,9 +58,9 @@ async function manda(env, aparatos, { titulo, cuerpo, ir }) {
 }
 const deCorreos = async (env, correos) => correos.length ? (await env.DB.prepare("SELECT * FROM aparatos WHERE correo IN (SELECT value FROM json_each(?)) LIMIT 40").bind(JSON.stringify(correos)).all()).results : [];
 
-// Ha entrado una solicitud por la web. Es de quien lleva la web hasta que la pasa
+// Ha entrado una solicitud por la web, que es de quien lleva la web hasta que la pasa, o un contrato que ha pedido alguien del equipo
 const QUE = { contrato: "Quieren un contrato.", llamada: "Piden una llamada.", negocio: "Un negocio pide un estudio." };
-export const notificaNueva = async (env, s) => manda(env, await deCorreos(env, jefes(env)), { titulo: `${s.modo === "prueba" ? "Prueba: t" : "T"}ienes una solicitud nueva`, cuerpo: `${QUE[s.tipo]} Pulsa para verla.`, ir: `/panel/${s.id}` });
+export const notificaNueva = async (env, s) => JSON.parse(s.datos).copia && !s.canal ? 0 : manda(env, await deCorreos(env, jefes(env)), { titulo: `${s.modo === "prueba" ? "Prueba: t" : "T"}ienes una solicitud nueva`, cuerpo: `${s.canal ? "Un contrato de tu equipo." : QUE[s.tipo]} Pulsa para verla.`, ir: `/panel/${s.id}` });
 
 // Alguien pasa una solicitud o un cliente. Se enteran quien lo recibe y quien está por encima, salvo los que ya lo veían.
 // En pruebas, o si alguien es inventado, solo se entera quien lleva la web, como con los correos
