@@ -81,8 +81,8 @@ export function pagina(d, escala = 2) {
   const W = 1240, H = 1754, M = 76, D = W - M, P = pincel(W, H, escala), { g, t, p, cifra, caja } = P;
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = VIVO; g.fillRect(0, 0, W, 736);
   P.encaja(d.marca, M, 56, 330, 68, true);
-  t("Estudio personalizado", D, 84, { z: 27, w: 700, a: "right" }); t(d.hoy, D, 117, { z: 23, a: "right" });
-  t("Hecho a medida para", M, 214, { z: 32, w: 600 });
+  t(d.hoja || "Estudio personalizado", D, 84, { z: 27, w: 700, a: "right" }); t(d.hoy, D, 117, { z: 23, a: "right" });
+  t(d.para || "Hecho a medida para", M, 214, { z: 32, w: 600, max: D - M });
   t(d.nombre, M - 3, 298, { z: 90, w: 700, f: G, max: D - M });
   t(d.base, M, 352, { z: 26, max: D - M });
 
@@ -185,13 +185,13 @@ export function movil(d, escala = 1) {
 // toBlob puede tardar varios segundos en Chrome si la página está ocupada; toDataURL es inmediato
 export const bytes = (lienzo, tipo, calidad) => Uint8Array.from(atob(lienzo.toDataURL(tipo, calidad).split(",")[1]), c => c.charCodeAt(0));
 
-// PDF con una hoja por dibujo y, si hay teléfono, un enlace para llamar en el pie de cada una
+// PDF con una hoja por dibujo (o por función que lo dibuja: así solo hay una en memoria) y, si hay teléfono, un enlace para llamar en el pie de cada una
 export function pdf(lienzos, titulo, telefono) {
   const e = new TextEncoder(), W = 595.28, H = 841.89, N = lienzos.length, tel = (telefono || "").replace(/[^\d+]/g, ""), uri = tel.length >= 9 ? `tel:${tel}` : "https://yosiahorro.com/", cont = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`;
   const hex = "FEFF" + titulo.split("").map(c => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
   // 1 catálogo, 2 hojas, 3 título, 4 enlace, 5 dibujar; después, una hoja y su imagen por cada dibujo
   const obj = [["<</Type/Catalog/Pages 2 0 R/Lang(es-ES)/ViewerPreferences<</DisplayDocTitle true>>>>"], [`<</Type/Pages/Kids[${lienzos.map((_, i) => `${6 + i * 2} 0 R`).join(" ")}]/Count ${N}>>`], [`<</Title<${hex}>>>`], [`<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[36 8 270 46]/A<</S/URI/URI(${uri})>>>>`], [`<</Length ${cont.length}>>stream\n${cont}\nendstream`],
-    ...lienzos.flatMap((l, i) => { const jpg = bytes(l, "image/jpeg", .92); return [[`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I ${7 + i * 2} 0 R>>>>/Contents 5 0 R/Annots[4 0 R]>>`], [`<</Type/XObject/Subtype/Image/Width ${l.width}/Height ${l.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`, jpg, "\nendstream"]]; })];
+    ...lienzos.flatMap((x, i) => { const hace = typeof x === "function", l = hace ? x(N > 12 ? 1.5 : 2) : x, jpg = bytes(l, "image/jpeg", N > 12 ? .85 : .92), { width, height } = l; if (hace) l.width = l.height = 0; return [[`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I ${7 + i * 2} 0 R>>>>/Contents 5 0 R/Annots[4 0 R]>>`], [`<</Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`, jpg, "\nendstream"]]; })];
   const ps = [], pos = []; let n = 0; const pon = x => { const b = typeof x === "string" ? e.encode(x) : x; ps.push(b); n += b.length; };
   pon("%PDF-1.4\n"); obj.forEach((o, i) => { pos.push(n); pon(`${i + 1} 0 obj\n`); o.forEach(pon); pon("\nendobj\n"); });
   const x = n; pon(`xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(v => `${String(v).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size ${obj.length + 1}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${x}\n%%EOF`);

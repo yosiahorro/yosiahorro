@@ -1,24 +1,25 @@
-// El estudio de un cliente con varios suministros: primera hoja con el ahorro total y, después, una fila por suministro.
+// El estudio de un cliente con varios suministros: portada con el ahorro total y, después, una hoja completa por suministro.
 // Mismo estilo y mismas piezas que el de uno solo, que sigue en dibujo.js.
-import { bloqueCondiciones, CORAL, DA, ent, eur, ficha, G, hojaCuentas, MA, pagina, pie, pincel, RAYA, SOL, SUAVE, TEXTO, TINTA, titular, cadaMes, VIVO } from "./dibujo.js";
+import { bloqueCondiciones, CORAL, DA, ent, ficha, G, hojaCuentas, MA, pagina, pie, pincel, RAYA, SOL, SUAVE, TEXTO, TINTA, titular, cadaMes, VIVO } from "./dibujo.js";
 
 const euros = n => `${ent(n)}\u00a0€`, TONOS = [VIVO, SOL, CORAL, "#c9ee8f", "#7fe9bd", RAYA];
-const POR_HOJA = 17, ARRIBA = 432, ABAJO = 1572;
-// Las hojas del PDF y de «Enseñar al cliente», sea un suministro o varios
-export const hojas = d => {
-  if (!d.varios) return [pagina(d), hojaCuentas(d)];
-  const l = []; for (let i = 0; i < d.varios.length; i += POR_HOJA) l.push(d.varios.slice(i, i + POR_HOJA));
-  // Una hoja final con una sola fila queda pobre: se reparten las dos últimas
-  if (l.length > 1 && l.at(-1).length < 5) { const j = [...l.at(-2), ...l.at(-1)], m = Math.ceil(j.length / 2); l.splice(-2, 2, j.slice(0, m), j.slice(m)); }
-  let n = 0; return [portada(d), ...l.map((filas, i) => { const h = hojaSuministros(d, filas, n, i + 1, l.length); n += filas.length; return h; })];
-};
+// Las hojas del PDF y de «Ver», sea un suministro o varios. Cada una es una función que la dibuja: con 50 suministros no caben todas en memoria
+export const hojas = d => d.varios ? [e => portada(d, e), ...d.varios.map(x => e => pagina(x, e))] : [e => pagina(d, e), e => hojaCuentas(d, e)];
+export const dice = (d, i) => !i ? "" : d.varios ? `Hoja ${i + 1}, ${d.varios[i - 1].nombre}` : "Segunda hoja, con las cuentas";
+// Pone las hojas en caja y devuelve cómo soltarlas. Con varios suministros, solo están dibujadas las que se ven y las de al lado
+export function cuelga(caja, d, nombre, raiz = null) {
+  const l = hojas(d), rotula = (c, i) => { c.setAttribute("role", "img"); c.setAttribute("aria-label", [nombre, dice(d, i)][i ? 1 : 0]); return c; }, vacia = i => rotula(Object.assign(document.createElement("canvas"), { width: 2480, height: 3508 }), i);
+  if (!d.varios) { const c = l.map((f, i) => rotula(f(), i)); caja.append(...c); return () => { for (const x of c) x.width = x.height = 0; }; }
+  const puestas = l.map((_, i) => vacia(i)), hechas = new Set(), ojo = new IntersectionObserver(es => { for (const e of es) { const i = puestas.indexOf(e.target); if (i < 0 || hechas.has(i) === e.isIntersecting) continue; const n = e.isIntersecting ? rotula(l[i](), i) : vacia(i), v = puestas[i]; hechas[e.isIntersecting ? "add" : "delete"](i); puestas[i] = n; ojo.unobserve(v); v.replaceWith(n); v.width = v.height = 0; ojo.observe(n); } }, { root: raiz, rootMargin: "700px" });
+  caja.append(...puestas); for (const c of puestas) ojo.observe(c); return () => { ojo.disconnect(); for (const c of puestas) c.width = c.height = 0; };
+}
 
 function portada(d, escala = 2) {
   const W = 1240, H = 1754, M = MA, D = DA, P = pincel(W, H, escala), { g, t, cifra, caja } = P;
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = VIVO; g.fillRect(0, 0, W, 736);
   P.encaja(d.marca, M, 56, 330, 68, true);
   t("Estudio personalizado", D, 84, { z: 27, w: 700, a: "right" }); t(d.hoy, D, 117, { z: 23, a: "right" });
-  t("Hecho a medida para", M, 214, { z: 32, w: 600 }); t(d.nombre, M - 3, 298, { z: 90, w: 700, f: G, max: D - M }); t(d.base, M, 352, { z: 26, max: D - M });
+  t("Hecho a medida para", M, 214, { z: 32, w: 600 }); t(d.nombre, M - 3, 298, { z: 90, w: 700, f: G, max: D - M }); t(d.base, M, 352, { z: 26, max: D - M }); if (d.quedan) t(d.quedan, M, 386, { z: 22, max: D - M });
   t(`${titular(d)}${d.iva}`, M, 446, { z: 32, w: 700, max: 690 }); cifra(ent(d.anual), M - 10, 672, 276, 690, TINTA);
   caja(796, 412, D - 796, 264, 22, TINTA); t("Cada mes", 834, 468, { z: 32, w: 700, c: "#fff" }); cifra(ent(d.mensual), 828, 592, 140, D - 862, VIVO);
   t(d.variable ? cadaMes(d) : "menos entre todas tus facturas", 834, 640, { z: 25, w: 600, c: "#fff", max: D - 868 });
@@ -34,8 +35,8 @@ function portada(d, escala = 2) {
     if (hueco > 62) { const m = y0 + h2 + hueco / 2; t(`−${euros(d.anual)}`, x2 + wT / 2, m + (hueco > 96 ? 3 : 12), { z: 36, w: 700, f: G, c: TEXTO, a: "center", max: wT - 30 }); if (hueco > 96) t("al año", x2 + wT / 2, m + 32, { z: 21, w: 600, c: TEXTO, a: "center" }); }
   }
 
-  // La compañía y la cuenta por tipo de suministro
-  const X = 632, A = D - X, xt = d.logo ? X + 276 : X, at = D - xt, cA = D - 142, L = d.tipos, hf = Math.min(62, 296 / L.length);
+  // La compañía y la cuenta de cada suministro o, si son muchos, por tipos
+  const X = 632, A = D - X, xt = d.logo ? X + 276 : X, at = D - xt, cA = D - 142, L = d.filas, hf = Math.min(62, 296 / L.length);
   if (d.logo) { g.strokeStyle = RAYA; g.lineWidth = 2; g.beginPath(); g.roundRect(X, 774, 250, 122, 16); g.stroke(); ficha(P, d.logo, X + 1, 775, 248, 120, 15); }
   t(d.companias.length > 1 ? "Tus nuevas compañías" : "Tu nueva compañía", xt, 808, { z: 23, c: SUAVE }); t(d.o.compania, xt, d.logo ? 847 : 852, { z: d.logo ? 33 : 46, w: 700, f: G, max: at }); t(d.o.tarifa, xt, d.logo ? 881 : 888, { z: 24, w: 600, max: at });
   let y = 946; t("Así sale la cuenta, al año", X, y, { z: 23, w: 700 }); t("Hoy", cA, y, { z: 23, w: 700, a: "right" }); t("Nueva", D, y, { z: 23, w: 700, a: "right" }); y += 14;
@@ -56,31 +57,4 @@ function bloqueAhorro({ g, t, p, caja }, d) {
   r.forEach(([, v], i) => { const w = v / d.anual * an; g.fillStyle = TONOS[i]; g.fillRect(q, y + 15, w, 34); if (w > 58) t(`${ent(v / d.anual * 100)} %`, q + w / 2, y + 39, { z: 19, w: 700, a: "center" }); q += w; }); g.restore();
   const hueco = (an - 23 * r.length) / r.length; q = MA; r.forEach(([n], i) => { caja(q, y + 65, 15, 15, 4, TONOS[i]); q += 23 + Math.min(hueco, t(n, q + 23, y + 79, { z: d.nota ? 16 : 18, c: SUAVE, max: hueco - 14, min: 14 }) + 24); });
   if (d.nota) { t(`Nota de ${d.gestor || "YoSíAhorro"}`, X, y, { z: 23, w: 700, max: DA - X }); p(d.nota, X, y + 34, DA - X, { z: 22, lineas: 2, alto: 30 }); }
-}
-
-// Una fila por suministro: la factura de hoy, la nueva y lo que ahorra
-function hojaSuministros(d, filas, antes, hoja, de, escala = 2) {
-  const W = 1240, H = 1754, M = MA, D = DA, P = pincel(W, H, escala), { g, t, caja } = P, ult = hoja === de, n = d.varios.length;
-  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = VIVO; g.fillRect(0, 0, W, 316);
-  P.encaja(d.marca, M, 50, 290, 60, true); t(d.nombre, D, 78, { z: 25, w: 700, a: "right", max: 620 }); t(de > 1 ? `${d.hoy}. Hoja ${hoja} de ${de}` : d.hoy, D, 108, { z: 21, a: "right" });
-  t("Suministro a suministro", M - 2, 216, { z: 78, w: 700, f: G }); t(`Con ${d.companias.length > 1 ? d.o.compania : [d.o.compania, d.unaTarifa].filter(Boolean).join(" ")}, ${n === 1 ? "tu suministro ahorra" : `tus ${n} suministros ahorran`} ${euros(d.anual)} al año${d.iva}.`, M, 268, { z: 26, max: D - M });
-  const cH = 780, cN = 960, h = Math.min(204, (ABAJO - ARRIBA - (ult ? 62 + d.notas.length * 27 : 0)) / filas.length), alto = h >= 118, cuenta = h >= 172, z = h < 62 ? 21 : 24;
-  t("Suministro", M, ARRIBA - 18, { z: 20, w: 600, c: SUAVE }); t("Factura de hoy", cH, ARRIBA - 18, { z: 20, w: 600, c: SUAVE, a: "right" }); t("Factura nueva", cN, ARRIBA - 18, { z: 20, w: 600, c: SUAVE, a: "right" }); t("Ahorras al año", D, ARRIBA - 18, { z: 20, w: 600, c: SUAVE, a: "right" });
-  t("Lo que paga hoy y lo que pagaría cada uno", M, 372, { z: 32, w: 700, f: G }); if (cuenta) t("Debajo, los conceptos de la factura nueva", D, 371, { z: 18, c: SUAVE, a: "right" }); const mayor = Math.max(...d.varios.map(x => x.total));
-  filas.forEach((x, i) => {
-    const y = ARRIBA + i * h, b = y + (alto ? 38 : h * .44); g.fillStyle = i ? RAYA : "#789186"; g.fillRect(M, y, D - M, 1.5);
-    t(x.sum, M, b, { z, w: 700, max: 540 }); t(x.detalle, M, b + (alto ? 27 : Math.min(25, h * .38)), { z: h < 62 ? 16 : 18, c: SUAVE, max: 545 });
-    const c = alto ? b + 8 : y + h * .5 + z * .35; t(eur(x.total), cH, c, { z, a: "right" }); t(eur(x.nuevo.tot), cN, c, { z, w: 600, a: "right" }); t(euros(x.anual), D, c, { z: z + 7, w: 700, f: G, c: TEXTO, a: "right" });
-    // Con pocas filas hay sitio para verlo: hoy arriba y la nueva debajo, a escala entre suministros
-    if (alto) { const w = 884 / mayor; caja(M, y + 82, Math.max(6, x.total * w), 14, [0, 5, 5, 0], CORAL); caja(M, y + 99, Math.max(6, x.nuevo.tot * w), 14, [0, 5, 5, 0], VIVO); }
-    // Y con menos todavía, de qué se compone la factura nueva
-    if (cuenta) { const w = (D - M) / x.lineas.length; x.lineas.forEach((l, j) => { t(l.n, M + j * w, y + 139, { z: 17, c: SUAVE, max: w - 14 }); t(l.v, M + j * w, y + 161, { z: 19, w: 600, max: w - 14 }); }); }
-  });
-  const yt = ARRIBA + filas.length * h; g.fillStyle = TINTA; g.fillRect(M, yt, D - M, 3);
-  if (ult) {
-    t(n === 1 ? "Total con impuestos" : `Total de los ${n}, con impuestos`, M, yt + 40, { z: 26, w: 700, max: 420 }); t(eur(d.facturas.hoy), cH, yt + 40, { z: 24, w: 600, a: "right" }); t(eur(d.facturas.nueva), cN, yt + 40, { z: 24, w: 600, a: "right" }); t(euros(d.anual), D, yt + 42, { z: 36, w: 700, f: G, c: TEXTO, a: "right" });
-    d.notas.forEach((s, i) => t(s, M, yt + 78 + i * 27, { z: 20, c: SUAVE, max: D - M, min: 15 }));
-  } else t(`Sigue en la hoja siguiente: ${antes + filas.length} de ${n} suministros.`, M, yt + 38, { z: 20, c: SUAVE });
-  pie(P, d, d.letraFilas);
-  return P.c;
 }
