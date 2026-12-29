@@ -247,7 +247,7 @@ async function contratar() {
 }
 todos("[data-paso]").forEach(b => b.onclick = () => +b.dataset.paso === 4 ? contratar() : irA(+b.dataset.paso, true));
 $("atras").onclick = () => irA(paso - 1, true); $("tira2").onclick = verEstudio;
-$("ensena1").onclick = $("ensena2").onclick = () => { if (!D) return; const m = marca(D.o.compania); ensena(D, LOGOS[m] && { src: LOGOS[m], claro: dibujos[m]?.claro }); };
+$("ensena1").onclick = $("ensena2").onclick = () => { if (D) ensena(D); };
 $("sig").onclick = () => { const x = bien(FALTA[paso]); if (x !== true) { $("ep").textContent = x.message; $("ep").hidden = false; if (x.i) $(x.i).focus(); return; } if (paso === 3) contratar(); else irA(paso + 1, true); };
 $("f").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input:not([type=radio],[type=checkbox])")) $("sig").click(); });
 

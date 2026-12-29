@@ -14,15 +14,13 @@ function quita(clase) { if (franja && (!clase || franja.dataset.clase === clase)
 
 // ---------- Descargar la app ----------
 // Donde el navegador deja, el botón del menú instala al momento. Donde no, lleva a los pasos, en /panel/app
-const NOTA = "ys-app", nota = v => { try { return v === undefined ? localStorage.getItem(NOTA) : v ? localStorage.setItem(NOTA, "1") : localStorage.removeItem(NOTA); } catch { } };
 const enMenu = document.querySelector("a.app-baja"), directo = document.getElementById("app-ya"), hecho = document.getElementById("app-hecho");
-if (enMenu) enMenu.hidden = esApp || !!nota(); // ya instalada en este navegador
-if (enMenu?.hidden) enMenu.style.display = "none";
+if (enMenu && esApp) enMenu.style.display = "none"; // en el navegador sale siempre, también si ya está instalada
 if (!esApp) {
   let oferta;
   const instala = async () => { const o = oferta; oferta = null; if (directo) directo.hidden = true; o.prompt(); if ((await o.userChoice).outcome !== "accepted" && location.pathname !== "/panel/app") location.href = "/panel/app"; };
-  addEventListener("beforeinstallprompt", e => { e.preventDefault(); oferta = e; nota(false); if (enMenu) enMenu.style.display = ""; if (directo) directo.hidden = false; }); // si lo ofrece, es que no está
-  addEventListener("appinstalled", () => { nota(true); if (enMenu) enMenu.style.display = "none"; if (hecho) hecho.hidden = false; if (directo) directo.hidden = true; });
+  addEventListener("beforeinstallprompt", e => { e.preventDefault(); oferta = e; if (directo) directo.hidden = false; }); // si lo ofrece, es que no está
+  addEventListener("appinstalled", () => { oferta = null; if (hecho) hecho.hidden = false; if (directo) directo.hidden = true; });
   enMenu?.addEventListener("click", e => { if (oferta) { e.preventDefault(); instala(); } });
   document.getElementById("app-instala")?.addEventListener("click", () => { if (oferta) instala(); });
 }

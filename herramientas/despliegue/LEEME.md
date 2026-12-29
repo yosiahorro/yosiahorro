@@ -114,4 +114,5 @@ El panel se instala desde el navegador, sin tiendas. `servidor/app.js` añade a 
 - La clave que firma las notificaciones la crea el servidor la primera vez y queda en `ajustes` (`notificaciones:clave`). No borrarla: habría que activarlas otra vez en todos los aparatos.
 - Marcador del mes: `servidor/marcador.js`, en Inicio y en `/panel/marcador`. Cuenta los `contratado` por la fecha en que se marcaron. `resultados.doble = 1` es una solicitud cuyo contrato ya cuenta su estudio.
 - Aplicar la migración 0012 ANTES de publicar: sin ella no abren Inicio ni Equipo. Solo añade una tabla, una columna y dos índices: la versión anterior del servidor funciona igual con ella.
-- "Enseñar al cliente" es `web/panel/ensena.js`: el mismo ahorro que el estudio, sin los avisos internos de la tarifa.
+- "Enseñar al cliente" es `web/panel/ensena.js`: las dos hojas del PDF a pantalla completa, con zoom, sin los avisos internos de la tarifa. La imagen de móvil ("Para WhatsApp") es solo para compartir.
+- "Descargar la app" sale siempre en el menú del navegador, también si ya está instalada (pedido por Pablo). Dentro de la app instalada no.
