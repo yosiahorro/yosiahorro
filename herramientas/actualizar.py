@@ -3,6 +3,7 @@ Uso: python3 actualizar.py plantilla.xlsx ../web/tarifas.json [../privado/condic
 
 tarifas.json es PÚBLICO. Los meses antes de avisar son internos: van solo al tercer archivo, que no se sube a GitHub ni a web/.
 Junto a él se escribe tarifas-panel.json, con todas las tarifas para Estudios. La web lleva las de negocio 2.0TD y 3.0TD; de 6.1TD y gas de negocio, solo las recomendadas,
+comisiones.json, con lo que pagan las compañías (también solo para Estudios),
 y catalogo.json, con todas las tarifas vistas, también las retiradas: las que llevan No en Disponible, las vencidas y las que desaparecen de la hoja."""
 import sys, json, os, re, unicodedata, datetime as dt
 from openpyxl import load_workbook
@@ -78,6 +79,8 @@ tope = lambda f: {"RL.4": 1000, "RL.5": 5000}.get(str(f["Peaje"] or "").strip(),
 LECTOR = {"Luz hogar": lambda d, f: luz(d, f, 2, 3), "Luz negocio 2.0TD": lambda d, f: luz(d, f, 2, 3), "Luz negocio 3.0TD": lambda d, f: luz(d, f, 6, 6), "Luz negocio 6.1TD": lambda d, f: luz(d, f, 6, 6),
     "Gas hogar": lambda d, f: gas(d, f, RL, tope(f)), "Gas negocio": lambda d, f: gas(d, f, RL, tope(f))}
 CLAVE = {"Luz hogar": "luz", "Gas hogar": "gas", "Luz negocio 2.0TD": "negocio.luz2", "Luz negocio 3.0TD": "negocio.luz3", "Luz negocio 6.1TD": "negocio.luz6", "Gas negocio": "negocio.gas"}
+CLASE = {"Luz hogar": "hogar-luz", "Gas hogar": "hogar-gas", "Luz negocio 2.0TD": "negocio-luz2", "Luz negocio 3.0TD": "negocio-luz3", "Luz negocio 6.1TD": "negocio-luz6", "Gas negocio": "negocio-gas"} # como clase() en web/panel/estudio.js
+comisiones = {}
 listas, meses, catalogo, avisos, HOY = {}, {}, {}, [], dt.date.today().isoformat()
 for h, filas in hojas.items():
     listas[h], vistas = [], {}
@@ -94,6 +97,9 @@ for h, filas in hojas.items():
         catalogo[":".join(filter(None, (CLAVE[h], *k)))] = dict(datos=o, baja=baja, visto=HOY)
         if k in vistas: err.append(f"{d}: repite la tarifa de {vistas[k]}")
         vistas[k] = d
+        # Internas: no van dentro de la tarifa, para que no puedan acabar en la web
+        com = {c: num(f[n], f"{d}, {n.lower()}", 0, tope_c) for c, n, tope_c in (("fijo", "Comisión por contrato", 20000), ("mwh", "Comisión por consumo", 200)) if f.get(n) not in (None, "")}
+        if com and not baja: comisiones[":".join(filter(None, (CLASE[h], *k)))] = com
         m = f.get("Meses antes de avisar")
         if m not in (None, ""):
             m = num(m, d + ", meses antes de avisar", 0, 36); id = f"{CLAVE[h]}:{slug(o)}"
@@ -113,7 +119,7 @@ for quien, es, n in (("hogar", False, MAX_HOGAR), ("negocio", True, MAX_NEGOCIO)
     # Una tarifa de gas con varios peajes cuenta como una
     x = len({(h, slug(o)) for h, l in listas.items() if ("negocio" in h) == es for o in l if "recomendada" in o})
     if x > n: err.append(f"Hay {x} tarifas recomendadas de {quien}. El máximo es {n}")
-if len(sys.argv) < 4 and (meses or any(l for h, l in listas.items() if "negocio" in h)): err.append("Hay tarifas de negocio o Meses antes de avisar. Indica dónde guardarlos, en la carpeta privado/")
+if len(sys.argv) < 4 and (meses or comisiones or any(l for h, l in listas.items() if "negocio" in h)): err.append("Hay tarifas de negocio, comisiones o Meses antes de avisar. Indica dónde guardarlos, en la carpeta privado/")
 publico, privado = os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
 if privado and "privado" not in privado.split(os.sep): err.append("El tercer archivo debe ir en la carpeta privado/")
 if err: sys.exit("No se ha actualizado nada:\n" + "\n".join(err))
@@ -160,5 +166,8 @@ if privado and nueva:
     json.dump(dict(actualizado=t["actualizado"], mesesAntesDeAvisar=meses), open(privado, "w"), ensure_ascii=False, indent=1)
     json.dump(dict(tarifas=catalogo, mesesAntesDeAvisar=meses), open(guarda, "w"), ensure_ascii=False, indent=1)
     json.dump(panel, open(os.path.join(os.path.dirname(privado), "tarifas-panel.json"), "w"), ensure_ascii=False, indent=1)
+    json.dump(dict(actualizado=t["actualizado"], lista=comisiones), open(os.path.join(os.path.dirname(privado), "comisiones.json"), "w"), ensure_ascii=False, indent=1)
+    ofrecidas = sum(map(len, listas.values()))
+    if comisiones and len(comisiones) < ofrecidas: avisos.append(f"{ofrecidas - len(comisiones)} de {ofrecidas} tarifas no tienen comisión")
 print(", ".join(f"{h}: {len(l)}" for h, l in listas.items()))
 for a in avisos: print("AVISO:", a)

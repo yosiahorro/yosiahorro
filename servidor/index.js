@@ -296,7 +296,7 @@ export async function panel(req, env, url, y) {
   if (p[0] === "notificaciones" && p.length === 1) return notificaciones(req, env, url, y);
   if (p[0] === "contratar") return contrata(req, env, url, p, y);
   if (p[0] === "marcador" && p.length === 1) return paginaMarcador(env, y, url);
-  if (["app.js", "avisador.js", "contratar.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
+  if (["app.js", "avisador.js", "contratar.js", "ensena.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "ofertas.js", "ofertas.css", "comisiones", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) return inicio(env, y);
   if (p[0] === "solicitudes" && p.length === 1) {
     const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "s.canal"), f = { ver: uno(v("ver"), ["nueva", "hecha"]), q: v("q").trim().slice(0, 100), tipo: uno(v("tipo"), Object.keys(TIPO)), r: uno(v("r"), Object.keys(RESULTADO)), de: de.de, orden: uno(v("orden"), ["antes"]), crm: y.jefe ? uno(v("crm"), ["mal"]) : "" };

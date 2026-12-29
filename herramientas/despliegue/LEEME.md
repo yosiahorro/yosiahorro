@@ -110,6 +110,13 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - Antes de encenderlo: plazo del bufete, página de privacidad cambiada y sí de quien lleva la web. No recupera a los que ya se hayan borrado.
 - Al apagarlo no se borran de golpe las fichas ya guardadas: caen a los `MESES_SEGUIMIENTO`.
 
+## Ofertas y comisiones en Estudios
+- La lista de ofertas es `web/panel/ofertas.js`: buscador, orden y filtros. Un filtro que no distingue nada no sale. Mientras nadie elija otra, va puesta la que más ahorra al cliente, también si se ordena por comisión.
+- Las comisiones son privadas: `actualizar.py` escribe `privado/comisiones.json` y se carga en `ajustes`, clave `comisiones:panel`, igual que `tarifas:panel` y a la vez. Nunca en GitHub, la web pública, el PDF, la imagen ni las copias de los estudios.
+- `/panel/comisiones` da a cada uno solo la suya, ya descontada. `miembros.reparto` es cuánto menos cobra que su superior, en %. Vacío: 15 si depende de quien lleva la web; más abajo, sin comisiones hasta ponerlo. Al quitar a alguien, su gente cambia de superior y vuelve a vacío.
+- `resultados.reparto` guarda el reparto que había al contratar, de quien lo llevaba hacia arriba. Todavía no lo enseña ninguna página.
+- Aplicar la migración 0015 ANTES de publicar. Solo añade dos columnas: la versión anterior funciona igual con ella.
+
 ## App del panel
 El panel se instala desde el navegador, sin tiendas. `servidor/app.js` añade a cada página el manifiesto, el icono, el botón "Descargar la app" del menú y la página `/panel/app` con los pasos. `web/panel/app.js` es lo que se ejecuta en el navegador.
 
