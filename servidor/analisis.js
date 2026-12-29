@@ -53,7 +53,7 @@ export function viaDe(req, e) {
 const INSERTA = "INSERT INTO resultados (id, ref, clase, modo, dia, ambito, energia, compania, oferta, origen, comparo, ahorro, grupo, canal, contratos) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)";
 export async function anotaSolicitud(env, s) {
   const d = JSON.parse(s.datos), v = d.via || {}, id = crypto.randomUUID(), l = d.suministros, unas = l && new Set(l.map(x => x.tarifa.datos.compania));
-  const t = l ? { ambito: l[0].tarifa.ambito, energia: "varios", datos: { compania: unas.size > 1 ? "Varias compañías" : [...unas][0], tarifa: `${l.length} suministros` } } : d.tarifa;
+  const t = l ? { ambito: l.some(x => x.tarifa.ambito === "negocio") ? "negocio" : "hogar", energia: "varios", datos: { compania: unas.size > 1 ? "Varias compañías" : [...unas][0], tarifa: `${l.length} suministros` } } : d.tarifa;
   await env.DB.prepare(`${INSERTA} ON CONFLICT DO NOTHING`).bind(id, s.id, s.tipo, s.modo, hoyES(s.creada), s.tipo === "negocio" ? "negocio" : t?.ambito || v.ambito || "hogar", t ? t.peaje === "3.0TD" ? "luz3" : t.energia : "", t?.datos.compania || "", t ? `${t.datos.compania}, ${t.datos.tarifa}` : "", v.origen || "directa", v.comparo ? 1 : 0, null, id, s.canal ?? null, l?.length || 1).run();
 }
 const DE_EJEMPLO = /\bde ejemplo$/i;

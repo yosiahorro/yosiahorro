@@ -108,6 +108,7 @@ test("si se corta al subir los documentos puede repetir, y los que ya subió el 
 const L23 = "TRWAGMYFPDXBNJZSQVHLCKE", cupsDe = i => { const d = `00210000000${10000 + i}`, n = Number(BigInt(d) % 529n); return `ES${d}${L23[Math.floor(n / 23)]}${L23[n % 23]}`; };
 const DIR = i => ({ cups: cupsDe(i), calle: "Calle Inventada", numero: String(i), piso: "", cp: "33201", municipio: "Gijón" }), MANO = { ...pedido().tarifa, datos: { ...OFERTA, consumo: [.14] } };
 const varios = (n, mas = {}, tarifa = () => pedido().tarifa) => { const { tarifa: t, anual, potencia, direccion, ...d } = pedido(); return { ...d, suministros: Array.from({ length: n }, (_, i) => ({ nombre: `Piso ${i + 1}`, tarifa: tarifa(i), potencia, anual })), direcciones: Array.from({ length: n }, (_, i) => DIR(i + 1)), ...mas }; };
+const MEZCLA = i => i ? { ...pedido().tarifa, ambito: "negocio", peaje: "3.0TD", datos: { ...OFERTA, potencia: Array(6).fill(.1), consumo: Array(6).fill(.1) } } : pedido().tarifa;
 const sube = async (e, j, n) => { const s = (await import("./index.js")).default, van = [], pide = async (ruta, method, body) => s.fetch(new Request(WEB + `/api/solicitudes/${j.id}/${ruta}`, { method, headers: { origin: WEB, "x-token": j.token, ...body ? { "content-length": String(body.length) } : {} }, body }), e.env, { waitUntil: p => van.push(p) });
   for (const c of ["dni-delante", "dni-detras"]) await pide(`archivos/${c}`, "PUT", "%PDF-1.4"); assert.equal((await pide("fin", "POST")).status, 400); assert.equal((await pide(`archivos/factura-${n + 1}`, "PUT", "%PDF-1.4")).status, 400); for (let i = 1; i <= n; i++) assert.equal((await pide(`archivos/factura-${i}`, "PUT", "%PDF-1.4")).status, 200); assert.equal((await pide("fin", "POST")).status, 200); await Promise.all(van); };
 const partes = e => e.db.prepare("SELECT estado, count(*) n FROM envios_partes GROUP BY 1 ORDER BY 1").all().map(x => `${x.estado} ${x.n}`).join(", ");
@@ -131,7 +132,7 @@ test("varios suministros: lo que no va al CRM se tramita a mano y no se puede co
 test("varios suministros: datos mal", async () => {
   const e = await monta(); await e.estudio(EST, null); const mal = async (d, c = 400) => { const r = await e.crea(JEFE, d); assert.equal(r.estado, c, r.t); return r.j.error; };
   assert.match(await mal(varios(2, { direcciones: [DIR(1), DIR(1)] })), /repetido/); assert.match(await mal(varios(2, { direcciones: [DIR(1), { ...DIR(2), cups: "x" }] })), /^Piso 2: revisa el CUPS/); await mal(varios(2, { direcciones: [DIR(1)] })); await mal(varios(51)); await mal(varios(0)); await mal(varios(2, { nif: "1" })); await mal(varios(2, { auto: false }), 409);
-  await mal(varios(2, { titular: { tipo: "autonomo", nombre: "Carmen Inventada", nif: "12345678Z" } }, i => i ? { ...pedido().tarifa, ambito: "negocio" } : pedido().tarifa)); assert.equal(e.db.prepare("SELECT count(*) n FROM solicitudes").get().n, 0);
+  assert.match(await mal(varios(2, { titular: { tipo: "sociedad", nombre: "Bar Inventado SL", nif: "B12345674", representante: "Carmen Inventada" }, firmanteNif: "12345678Z" }, MEZCLA)), /a nombre de una persona/); assert.equal(e.db.prepare("SELECT count(*) n FROM solicitudes").get().n, 0);
 });
 
 test("varios suministros, firmados a distancia con un solo enlace", async () => {
@@ -145,4 +146,11 @@ test("un estudio con varios suministros se guarda, se filtra por luz o gas y cue
   const e = await monta(), pon = (n, energias) => e.pide(JEFE, `/panel/comparativas/${EST}`, { method: "PUT", datos: JSON.stringify({ nombre: "Carmen Inventada", oferta: "Compañía Uno, 2 suministros", anual: 200, fecha: "2026-12-29", hasta: null, energias, campos: { s: "hogar", k: "varios", compania: "Compañía Uno", tarifa: "2 suministros" }, suministros: Array.from({ length: n }, (_, i) => ({ nombre: `Piso ${i}`, entra: true, anual: 100, e: { k: i ? "gas" : "luz" } })) }) });
   assert.equal((await pon(51)).estado, 400); const r = await pon(2); assert.ok(r.estado < 300, r.t); for (const k of ["luz", "gas", ""]) assert.match((await e.pide(JEFE, `/panel/comparativas?k=${k}`)).t, /"n":2/, k);
   assert.equal(e.db.prepare("SELECT contratos FROM resultados WHERE ref = ?").get(EST).contratos, 2);
+});
+
+test("hogar y negocio en el mismo contrato: lo de hogar va al CRM como particular", async () => {
+  const e = await monta(); await e.estudio(EST, null); e.db.prepare("UPDATE ajustes SET valor = json_set(valor, '$.tarifas.\"negocio|luz|3.0TD|compania-uno-fija\"', json('{\"retailer\":\"UNO\",\"tariff\":\"FIJA 3\"}')) WHERE clave = 'crm'").run();
+  const r = await e.crea(JEFE, varios(2, { nombre: undefined, nif: undefined, titular: { tipo: "autonomo", nombre: "Carmen Inventada", nif: "12345678Z" } }, MEZCLA)); assert.equal(r.estado, 201, r.t);
+  e.env.CRM = "api"; e.env.CRM_CLAVE = "x"; const f0 = globalThis.fetch, van = []; globalThis.fetch = async (u, o) => { van.push(JSON.parse(o.body)); return Response.json({ status: "ok" }); }; try { await sube(e, r.j, 2); } finally { globalThis.fetch = f0; }
+  van.sort((a, b) => a.external_id < b.external_id ? -1 : 1); assert.deepEqual(van.map(x => [x.external_id, x.customer.customer_type, x.customer.name, x.contract.tariff, x.documents.length]), [[`${r.j.id}-1`, "particular", "Carmen Inventada", "FIJA", 3], [`${r.j.id}-2`, "autonomo", "Carmen Inventada", "FIJA 3", 3]]); assert.equal(partes(e), "enviado 2");
 });

@@ -101,6 +101,7 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 - `web/panel/varios.js` lleva la lista (hasta 50) y la compañía para todos; `web/panel/dibujo-varios.js`, las hojas. Solo está en el formulario el suministro abierto: el resto del estudio trabaja siempre con uno. Los que no ahorran no entran. El PDF de un solo suministro sale igual que antes.
 - La copia guardada lleva `suministros` y `campos.k = "varios"`. En `resultados`, la columna `contratos` dice cuántos son: marcador, Análisis, Inicio y Equipo suman esa columna.
+- Cada suministro lleva su hogar o negocio (`s`) y su tipo: se puede mezclar todo. Al contratar, los de hogar van a nombre de la persona como particular; con una sociedad no se admiten y hay que hacer su contrato aparte.
 - Al contratar hay UNA solicitud y una firma, con `datos.suministros` (oferta, CUPS y dirección de cada uno). Los documentos son el DNI y `factura-1`, `factura-2`…
 - Al CRM va un contrato por suministro, con el identificador `<solicitud>-<n>`. Cada uno está en `envios_partes`; `envios` es el resumen. Van de 20 en 20: la pantalla del comercial pide la tanda siguiente mientras espera y, si no, la tarea de cada hora. Solo queda «rechazado» si no ha entrado ninguno; así no se contrata dos veces lo que ya está dentro.
 - Una oferta escrita a mano o sin equivalente queda en «Revisar», para tramitarla a mano y pulsar «Ya lo he metido yo».

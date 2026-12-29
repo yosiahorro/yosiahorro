@@ -16,7 +16,7 @@ function como() {
   $("plazo").textContent = l ? "El enlace vale 3 días y sirve para una sola firma. Hasta que el cliente firme no se envía nada al CRM ni a la compañía." : "Los datos y los documentos se guardan con la solicitud y se borran a los 60 días.";
 }
 function monta() {
-  caja.innerHTML = FORMA(D.suministros); vuelta++; F = formulario(caja, { negocio: D.negocio, suministros: D.suministros }); F.pon(D.contacto); for (const r of caja.querySelectorAll("[name=c-como]")) r.addEventListener("change", como); como();
+  caja.innerHTML = FORMA(D.suministros); vuelta++; F = formulario(caja, { negocio: D.negocio, casa: D.casa, suministros: D.suministros }); F.pon(D.contacto); for (const r of caja.querySelectorAll("[name=c-como]")) r.addEventListener("change", como); como();
   $("atras").onclick = () => D.atras(); caja.onsubmit = e => { e.preventDefault(); envia(); };
 }
 // Si ya se le ha enviado un enlace, se ve cómo va antes de rellenar nada

@@ -134,6 +134,7 @@ export async function contratoDe(env, origen, e) {
   if (t.ambito === "negocio") d.titular = titularValido(e.titular);
   return Object.assign(d, paraCrm({ ...e, suministro: { ...e.direccion, potencia: e.potencia } }, d.titular, t), { oferta: titulo(t), texto: crm ? VERSION_TEXTO_CRM : VERSION_TEXTO_PANEL });
 }
+export const DE_CASA = "Las tarifas de hogar tienen que ir a nombre de una persona, no de una sociedad. Deja fuera esos suministros y haz su contrato aparte.";
 async function variosDe(env, origen, e) {
   const l = e.suministros, di = e.direcciones; if (!Array.isArray(l) || !l.length || l.length > MAX_SUMINISTROS || !Array.isArray(di) || di.length !== l.length) throw new Fallo(400, "Revisa los suministros.");
   const d = valida({ ...e, tipo: "contrato", elegida: true, avisos: undefined }); delete d.avisos; delete d.comparativa; if (!d.firma) throw new Fallo(400, "Falta la firma del cliente.");
@@ -141,8 +142,10 @@ async function variosDe(env, origen, e) {
   for (const [i, s] of l.entries()) {
     const nombre = (typeof s?.nombre === "string" ? s.nombre.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) : "") || `Suministro ${i + 1}`, tarifa = await tarifaDeEstudio(env, origen, s?.tarifa, s?.anual, undefined, de);
     if (!tarifa) throw new Fallo(409, `Los precios de «${nombre}» acaban de cambiar. Recarga la página y vuelve a intentarlo.`);
-    if (tarifa.ambito !== (sale[0]?.tarifa ?? tarifa).ambito) throw new Fallo(400, "Revisa los suministros."); auto ||= !tarifa.mano && crm.includes(idTarifa(tarifa));
-    if (tarifa.ambito === "negocio") d.titular ??= titularValido(e.titular);
+    auto ||= !tarifa.mano && crm.includes(idTarifa(tarifa));
+    // Con alguno de negocio, el titular lleva sus datos. Los de hogar van a nombre de esa misma persona
+    if (l.some(x => x?.tarifa?.ambito === "negocio")) d.titular ??= titularValido(e.titular);
+    if (tarifa.ambito === "hogar" && d.titular?.tipo === "sociedad") throw new Fallo(400, DE_CASA);
     let x; try { x = paraCrm({ ...e, suministro: { ...di[i], potencia: s.potencia } }, d.titular, tarifa); } catch (y) { throw y instanceof Fallo && /CUPS|dirección|postal|municipio|potencia/.test(y.message) ? new Fallo(400, `${nombre}: ${y.message[0].toLowerCase()}${y.message.slice(1)}`) : y; }
     const { suministro, ...suyo } = x; if (sale.some(o => o.suministro.cups === suministro.cups)) throw new Fallo(400, `El CUPS de «${nombre}» está repetido.`);
     Object.assign(d, suyo); sale.push({ nombre, tarifa, suministro });
@@ -366,7 +369,7 @@ export async function panel(req, env, url, y, ctx) {
   if (p[1] === "borrar") return pagina("Borrar", `<h1>¿Borrar esta solicitud?</h1><p>Se borran sus datos y documentos. No se puede deshacer. En el análisis solo queda que hubo una solicitud, sin nada que la una a esta persona.</p><form method="post"><button class="b">Sí, borrar</button></form>`);
   // Para empezar su estudio sin volver a escribir lo que ya dejó
   if (p[1] === "para-estudio") {
-    const d = JSON.parse(s.datos), t = d.tarifa ?? (d.suministros && { ambito: d.suministros[0].tarifa.ambito }), n = s.tipo === "negocio" || t?.ambito === "negocio";
+    const d = JSON.parse(s.datos), t = d.tarifa ?? (d.suministros && { ambito: d.suministros.some(s => s.tarifa.ambito === "negocio") ? "negocio" : "hogar" }), n = s.tipo === "negocio" || t?.ambito === "negocio";
     return json({ id: s.id, nombre: d.titular?.nombre || d.nombre || "", s: n ? "negocio" : "hogar", k: (t?.energia || d.avisos?.energia) === "gas" ? "gas" : "luz", peaje: t?.peaje || "", tarifa: t?.datos ? { compania: t.datos.compania, tarifa: t.datos.tarifa } : null, consumo: d.avisos?.consumo || null, contacto: { ...d.titular?.nombre || d.nombre ? { nombre: d.titular?.nombre || d.nombre } : {}, correo: d.correo || "", telefono: /^[67]/.test(d.telefono) ? d.telefono : "", cp: lugarDe(d)?.cp || "" } });
   }
   const d = JSON.parse(s.datos), fila = (a, b) => b ? `<dt>${a}</dt><dd>${b}</dd>` : "";

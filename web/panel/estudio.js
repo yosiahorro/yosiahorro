@@ -71,7 +71,7 @@ function plazo() {
   const n = Math.round((f - h) / 864e5); return { corto: n > 1 ? `${n} días` : n === 1 ? "1 día" : "Solo hoy", fecha: corta(f), n };
 }
 function reune() {
-  const nombre = $("nombre").value.trim().replace(/\s+/g, " "); if (!nombre) throw new Falta(null, neg() ? "Falta el nombre del negocio." : "Falta el nombre del cliente.");
+  const nombre = $("nombre").value.trim().replace(/\s+/g, " "); if (!nombre) throw new Falta(null, neg() && !V.hay() ? "Falta el nombre del negocio." : "Falta el nombre del cliente.");
   const c = factura(), o = oferta(), luz = k() === "luz", nuevo = desglose(k(), c, o), pz = plazo(), s6 = seis();
   const total = c.total, anual = (total - nuevo.tot) * 365 / c.dias;
   const kwh = s6 ? c.kwh.reduce((a, b) => a + b, 0) : luz ? c.c1 + c.c2 + c.c3 : c.kwh, extra = nuevo.extra, ip = dato("ipot", 0, 500000, luz ? "el importe de potencia" : "el importe del término fijo", true), ic = dato("icon", 0, 500000, "el importe de energía", true), antes = ip !== null && ic !== null;
@@ -151,7 +151,7 @@ function tipo() {
   if (!neg()) $("peaje").value = "2"; $("ntp").hidden = true; document.querySelector(`[name=tp][value="${k() === "gas" ? "gas" : $("peaje").value}"]`).checked = true; // los botones enseñan lo que hay en k y en peaje
   const l = k() === "luz", n = neg(), t = seis(), u = $("uno").checked, ve = (c, si) => todos(c).forEach(e => e.hidden = !si);
   ve(".luz", l && !t); ve(".tres", t); ve(".gas", !l); ve(".negg", n && !l); if (l && !t) ve(".c23", !u);
-  $("bc1").className = `${u ? "w" : "t"} luz`; $("tc1").textContent = u ? "Consumo total (kWh)" : "Consumo P1 (kWh)"; $("tip").textContent = l ? "Importe de potencia (€)" : "Importe del término fijo (€)"; $("tn").textContent = n ? "Nombre del negocio" : "Nombre del cliente";
+  $("bc1").className = `${u ? "w" : "t"} luz`; $("tc1").textContent = u ? "Consumo total (kWh)" : "Consumo P1 (kWh)"; $("tip").textContent = l ? "Importe de potencia (€)" : "Importe del término fijo (€)"; $("tn").textContent = n && !V.hay() ? "Nombre del negocio" : "Nombre del cliente";
 }
 function zonaLogo() {
   const n = $("compania").value.trim(), m = marca(n); const no = !m || "equipo" in document.body.dataset; $("blogo").hidden = no; if (no) return; const hay = !!LOGOS[m];
@@ -200,12 +200,13 @@ $("lquita").onclick = () => conLogo(async m => { await pide(`logos/${m}`, { meth
 const campos = () => [...todos("#f input[id], #f select[id], #f textarea[id]")].filter(e => e.type !== "file");
 // Lo de cada suministro y lo de todos. foto() y ponFoto() cambian el que está en el formulario
 const COMUN = ["nombre", "gestor", "telefono", "nota", "sn"];
-const foto = () => ({ k: k(), o: elegida || "", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", hasta: hasta || "", ...Object.fromEntries(campos().filter(e => !COMUN.includes(e.id)).map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) });
+const foto = () => ({ s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", hasta: hasta || "", ...Object.fromEntries(campos().filter(e => !COMUN.includes(e.id)).map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) });
 function ponFoto(c) {
+  if (c.s) document.querySelector(`[name=s][value="${c.s === "negocio" ? "negocio" : "hogar"}"]`).checked = true; // las copias de antes no lo llevan en cada uno
   document.querySelector(`[name=k][value="${c.k === "gas" ? "gas" : "luz"}"]`).checked = true; for (const e of campos()) if (!COMUN.includes(e.id)) { const v = c[e.id] || ""; if (e.type === "checkbox") e.checked = v === "1"; else if (e.value !== v) e.value = v; }
   hasta = c.hasta || null; aMano = c.mano === "1"; varia = c.cambia || c.mesprecio ? { cambia: c.cambia, mesPrecio: c.mesprecio } : null; elegida = c.o || null; sola = null; tipo();
 }
-const comunes = () => { const { comp, fija } = V.copia(); return { s: neg() ? "negocio" : "hogar", k: "varios", compania: D.companias.length > 1 ? "Varias compañías" : D.o.compania, tarifa: D.o.tarifa, comp, fija: fija ? "1" : "", suministro, solicitud, ...Object.fromEntries(COMUN.slice(0, 4).map(i => [i, $(i).value])) }; };
+const comunes = () => { const { comp, fija } = V.copia(); return { s: D.negocio ? "negocio" : "hogar", k: "varios", compania: D.companias.length > 1 ? "Varias compañías" : D.o.compania, tarifa: D.o.tarifa, comp, fija: fija ? "1" : "", suministro, solicitud, ...Object.fromEntries(COMUN.slice(0, 4).map(i => [i, $(i).value])) }; };
 async function guardaCopia() {
   if (abierta) return; // ya está guardada
   const c = { nombre: D.nombre, oferta: [D.o.compania, D.o.tarifa].filter(Boolean).join(", "), anual: D.anual, fecha: iso(new Date()), hasta: V.hay() ? V.incluidos().map(x => x.e.hasta).filter(Boolean).sort()[0] || null : hasta, campos: V.hay() ? comunes() : { s: neg() ? "negocio" : "hogar", k: k(), o: elegida || "*", mano: aMano ? "1" : "", cambia: varia?.cambia || "", mesprecio: varia?.mesPrecio || "", suministro, solicitud, ...Object.fromEntries(campos().map(e => [e.id, e.type === "checkbox" ? (e.checked ? "1" : "") : e.value])) }, ...V.hay() ? { suministros: V.copia().lista } : {} };
@@ -249,7 +250,7 @@ function ponFirma(f) {
 
 // ---------- Pasos ----------
 const bien = f => { try { f(); return true; } catch (x) { if (!(x instanceof Falta)) throw x; return x; } };
-const FALTA = { 1: () => { if (!$("nombre").value.trim()) throw new Falta("nombre", neg() ? "Falta el nombre del negocio." : "Falta el nombre del cliente."); }, 2: () => { if (!V.hay()) return factura(); const f = V.falta(); if (f) throw Object.assign(new Falta(f.x.i, f.x.message), { j: f.j }); }, 3: () => { if (!V.hay()) return oferta(); if (!V.incluidos().length) throw new Falta(null, "Ningún suministro ahorra con esta compañía. Prueba con otra."); }, 4: () => { throw new Falta(null, ""); } };
+const FALTA = { 1: () => { if (!$("nombre").value.trim()) throw new Falta("nombre", neg() && !V.hay() ? "Falta el nombre del negocio." : "Falta el nombre del cliente."); }, 2: () => { if (!V.hay()) return factura(); const f = V.falta(); if (f) throw Object.assign(new Falta(f.x.i, f.x.message), { j: f.j }); }, 3: () => { if (!V.hay()) return oferta(); if (!V.incluidos().length) throw new Falta(null, "Ningún suministro ahorra con esta compañía. Prueba con otra."); }, 4: () => { throw new Falta(null, ""); } };
 function marcaPasos() { todos("[data-paso]").forEach(b => { const n = +b.dataset.paso, ok = bien(FALTA[n]) === true; b.classList.toggle("ok", ok); b.firstChild.textContent = ok && n !== paso ? "✓" : n; if (n === paso) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); }); }
 function irA(n, foco) {
   if (n !== 3 && V.viendo()) { V.cierra(); V.dibuja(); }
@@ -270,7 +271,7 @@ async function contratar() {
   if (!["prueba", "real"].includes(e.modo)) return no(3, "Los contratos están cerrados ahora mismo.");
   const potencia = () => $("p1").value && !seis() && Math.max(num("p1"), num("p2")) > 10 ? "mas10" : "hasta10", vaSola = t => !t.mano && e.crm.includes([t.ambito, t.energia, t.peaje, slug(t.datos)].join("|")), d = D;
   const l = V.hay() && V.cada(s => ({ nombre: s.nombre, tarifa: tarifaDe(), potencia: potencia(), anual: { antes: s.d.total * 365 / s.d.dias, despues: s.d.total * 365 / s.d.dias - s.d.anual } })), t = !l && tarifaDe(), pot = !l && potencia(), solos = l ? l.filter(s => vaSola(s.tarifa)).length : 0;
-  abreContrato($("fc"), { clave, estudio: abierta?.id || copia?.id || "", negocio: neg(), nombre: d.nombre, oferta: l ? ofertasDe(l.map(s => ({ nombre: s.nombre, ...s.tarifa.datos, tarifa: s.tarifa.datos.tarifa || "sin nombre" }))) : `${d.o.compania}, ${d.o.tarifa || "sin nombre"}`, ...l ? { suministros: l.map(s => ({ nombre: s.nombre, oferta: `${s.tarifa.datos.compania}, ${s.tarifa.datos.tarifa}${vaSola(s.tarifa) ? "" : ". Se tramita a mano"}` })), solos } : {}, prueba: e.modo === "prueba", auto: l ? solos > 0 : vaSola(t), contacto: { nombre: d.nombre, ...contacto },
+  abreContrato($("fc"), { clave, estudio: abierta?.id || copia?.id || "", negocio: d.negocio, casa: !!l && l.some(s => s.tarifa.ambito === "hogar"), nombre: d.nombre, oferta: l ? ofertasDe(l.map(s => ({ nombre: s.nombre, ...s.tarifa.datos, tarifa: s.tarifa.datos.tarifa || "sin nombre" }))) : `${d.o.compania}, ${d.o.tarifa || "sin nombre"}`, ...l ? { suministros: l.map(s => ({ nombre: s.nombre, oferta: `${s.tarifa.datos.compania}, ${s.tarifa.datos.tarifa}${vaSola(s.tarifa) ? "" : ". Se tramita a mano"}` })), solos } : {}, prueba: e.modo === "prueba", auto: l ? solos > 0 : vaSola(t), contacto: { nombre: d.nombre, ...contacto },
     datos: () => l ? { suministros: l } : ({ tarifa: t, potencia: pot, anual: { antes: d.total * 365 / factura().dias, despues: d.total * 365 / factura().dias - d.anual } }),
     guarda: async () => { await guardaCopia(); const id = abierta?.id || copia?.id; if (!id) throw new Error("No se ha podido guardar el estudio. Inténtalo otra vez."); return id; }, atras: () => irA(3, true), hecho: id => { solicitud = id; if (abierta) abierta.campos.solicitud = id; sucio = false; }, nuevo: () => empieza() });
   irA(4, true);
@@ -383,11 +384,11 @@ $("f").addEventListener("input", e => {
 // En hogar solo hay 2.0TD y gas: al elegir 3.0TD o 6.1TD pasa a negocio, y se dice
 function tipoElegido(e) {
   const pon = s => { document.querySelector(`[name=s][value=${s}]`).checked = true; };
-  if (e.target.name === "s") { if (neg() || !V.hay() || !V.copia().lista.some((s, i) => s.e.k !== "gas" && s.e.peaje !== "2")) return ""; pon("negocio"); return "Tiene suministros 3.0TD o 6.1TD, que son de negocio. Quítalos antes de pasar a hogar."; }
+  if (e.target.name === "s") return "";
   const v = e.target.value, h = !neg(); document.querySelector(`[name=k][value=${v === "gas" ? "gas" : "luz"}]`).checked = true; $("peaje").value = v === "gas" ? "2" : v;
-  if (!h || !"36".includes(v)) return ""; pon("negocio"); V.repasa(); return "Hemos marcado Negocio: las tarifas 3.0TD y 6.1TD son de negocio.";
+  if (!h || !"36".includes(v)) return ""; pon("negocio"); return "Hemos marcado Negocio: las tarifas 3.0TD y 6.1TD son de negocio.";
 }
-$("f").addEventListener("change", e => { if (["tp", "s"].includes(e.target.name)) { const nota = tipoElegido(e); $("rl").value = ""; elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; V.ajena(); if (e.target.name === "s") V.repasa(); tipo(); if (nota) { $("ntp").textContent = nota; $("ntp").hidden = false; } pinta(); } if (e.target.id === "rl") pinta(); });
+$("f").addEventListener("change", e => { if (["tp", "s"].includes(e.target.name)) { const nota = tipoElegido(e); $("rl").value = ""; elegida = null; elige(null); elegida = null; for (const i of ["ipot", "icon", "total", "dias"]) $(i).value = ""; $("ajuste").open = false; V.ajena(); tipo(); if (nota) { $("ntp").textContent = nota; $("ntp").hidden = false; } pinta(); } if (e.target.id === "rl") pinta(); });
 $("f").addEventListener("submit", e => e.preventDefault());
 $("uno").addEventListener("change", () => { const v = ["c1", "c2", "c3"].map(num); if ($("uno").checked && v.some(x => x > 0) && !v.some(Number.isNaN)) pon("c1", +v.reduce((a, b) => a + (b || 0), 0).toFixed(2)); else if ($("c2").value || $("c3").value) $("c1").value = ""; tipo(); luego(); });
 todos("[name=v]").forEach(r => r.addEventListener("change", pinta));
@@ -398,7 +399,7 @@ $("ej").onclick = () => { vacia(); const v = seis() ? { nombre: "Restaurante de 
 
 // ---------- Varios suministros ----------
 const V = creaVarios({ foto, pon: ponFoto, opciones, elige, reune, logo: logoDe, quieto: () => !!abierta, pinta, toca: () => tocado(), paso: (n, j) => { V.va(j); irA(n, true); pinta(); },
-  tipo: () => k() === "gas" ? `Gas${rl() ? ` ${rl()}` : ""}` : neg() ? `Luz ${PEAJE[$("peaje").value]}` : "Luz", malFactura: () => { const x = bien(factura); return x === true ? null : x; },
+  casa: () => !neg(), tipo: () => k() === "gas" ? `Gas${rl() ? ` ${rl()}` : ""}` : neg() ? `Luz ${PEAJE[$("peaje").value]}` : "Luz", malFactura: () => { const x = bien(factura); return x === true ? null : x; },
   // Otro igual: se quedan la potencia, el contador y los días. Uno nuevo empieza en blanco
   limpia: igual => { for (const i of CLIENTE) if (!["nombre", "nota"].includes(i) && !(igual && /^(kw\d|p[12]|cont|dias)$/.test(i))) $(i).value = ""; $("uno").checked = false; $("pro").checked &&= igual; if (!igual) $("rl").value = ""; elegida = null; elige(null); elegida = null; aMano = false; $("ajuste").open = false; tipo(); } }, Falta);
 

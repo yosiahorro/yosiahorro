@@ -4,7 +4,7 @@ import { resultadoDe } from "./analisis.js";
 import { enviaFirma } from "./correo.js";
 import { cupsValido, idTarifa, ofertas, vaAlCrm } from "./crm.js";
 import { deQuien, suyo } from "./equipo.js";
-import { abierto, borra, cifValido, CORREO, contratoDe, contratoYa, Fallo, huella, ibanValido, json, nifValido } from "./index.js";
+import { abierto, borra, cifValido, CORREO, contratoDe, contratoYa, DE_CASA, Fallo, huella, ibanValido, json, nifValido } from "./index.js";
 import { cpValido } from "./lugar.js";
 import { et, esc, fecha } from "./pagina.js";
 import { fuentes, tarifaDeEstudio, tituloVarios } from "./tarifa.js";
@@ -32,7 +32,7 @@ async function suministrosDe(env, origen, e) {
   const l = e.suministros, di = e.datos?.direcciones; if (!Array.isArray(l) || !l.length || l.length > 50 || !Array.isArray(di) || di.length !== l.length) throw new Fallo(400, "Revisa los suministros.");
   const de = await fuentes(env, origen), sale = [];
   for (const [i, s] of l.entries()) {
-    const tarifa = await tarifaDeEstudio(env, origen, s?.tarifa, s?.anual, undefined, de); if (!tarifa || tarifa.ambito !== (sale[0]?.tarifa ?? tarifa).ambito) throw new Fallo(409, "Los precios de alguna oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
+    const tarifa = await tarifaDeEstudio(env, origen, s?.tarifa, s?.anual, undefined, de); if (!tarifa) throw new Fallo(409, "Los precios de alguna oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
     const nombre = String(s.nombre ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) || `Suministro ${i + 1}`; let d;
     try { d = direccionDe(di[i] || {}); } catch (x) { throw x instanceof Fallo ? new Fallo(400, `${nombre}: ${x.message[0].toLowerCase()}${x.message.slice(1)}`) : x; }
     sale.push({ nombre, tarifa, anual: tarifa.anual, potencia: s.potencia === "mas10" ? "mas10" : "hasta10", direccion: d });
@@ -59,7 +59,7 @@ export async function enlaces(req, env, url, p, y) {
     if (!c) throw new Fallo(404, "Este estudio ya no está. Vuelve a guardarlo.");
     const { ya, sigue } = await contratoYa(env, c); if (sigue) return json({ error: "Este cliente ya tiene un contrato pedido.", ir: `/panel/${ya.id}` }, 409);
     const varios = e.suministros ? await suministrosDe(env, url.origin, e) : null, tarifa = varios ? varios[0].tarifa : await tarifaDeEstudio(env, url.origin, e.tarifa, e.anual); if (!tarifa) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
-    const datos = previoDe(e.datos || {}, tarifa.ambito === "negocio"), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID(), ahora = Date.now();
+    const datos = previoDe(e.datos || {}, varios ? varios.some(s => s.tarifa.ambito === "negocio") : tarifa.ambito === "negocio"), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID(), ahora = Date.now(); if (datos.tipo === "sociedad" && varios?.some(s => s.tarifa.ambito === "hogar")) throw new Fallo(400, DE_CASA);
     const previo = { datos, ...varios ? { suministros: varios } : { tarifa, anual: tarifa.anual, potencia: e.potencia === "mas10" ? "mas10" : "hasta10" }, estudio: (await resultadoDe(env, c.id))?.id, via: ya ? JSON.parse(ya.datos).via : { origen: "panel" }, tiene: [] };
     await env.DB.batch([env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos, canal) VALUES (?, 'contrato', ?, ?, ?, '{}', ?)").bind(id, env.MODO, ahora, await huella(token), c.canal),
       env.DB.prepare("INSERT INTO firmas (solicitud, modo, canal, copia, nombre, correo, oferta, creada, caduca, previo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, env.MODO, c.canal, c.id, datos.nombre, datos.correo, varios ? tituloVarios(varios) : `${tarifa.datos.compania}, ${tarifa.datos.tarifa}`, ahora, ahora + PLAZO, JSON.stringify(previo))]);
@@ -107,7 +107,7 @@ export async function firmaCliente(req, env, url, p) {
   if (String(e.cifras) !== v.datos.telefono.slice(-4)) { const q = INTENTOS - n.intentos; if (!q) throw new Fallo(410, CIERRE.bloqueado, "cerrado"); throw new Fallo(403, `No coincide con el móvil que nos diste. Te ${q === 1 ? "queda 1 intento" : `quedan ${q} intentos`}.`); }
   await env.DB.prepare("UPDATE firmas SET intentos = 0, abierta = coalesce(abierta, ?) WHERE solicitud = ?").bind(Date.now(), f.solicitud).run();
   const l = v.suministros, t = v.tarifa ?? l[0].tarifa, van = l && await ofertas(env), crm = l ? l.some(s => !s.tarifa.mano && van.includes(idTarifa(s.tarifa))) : await vaAlCrm(env, t);
-  if (p[0] === "datos") return json({ datos: l ? { ...v.datos, direcciones: l.map(s => s.direccion) } : v.datos, ...l ? { suministros: l.map(s => ({ nombre: s.nombre, energia: s.tarifa.energia, compania: s.tarifa.datos.compania, tarifa: s.tarifa.datos.tarifa, anual: s.anual || null })) } : {}, negocio: t.ambito === "negocio", oferta: f.oferta, energia: t.energia, anual: v.anual || null, auto: crm, tiene: v.tiene, prueba: f.modo === "prueba" });
+  if (p[0] === "datos") return json({ datos: l ? { ...v.datos, direcciones: l.map(s => s.direccion) } : v.datos, ...l ? { suministros: l.map(s => ({ nombre: s.nombre, energia: s.tarifa.energia, compania: s.tarifa.datos.compania, tarifa: s.tarifa.datos.tarifa, anual: s.anual || null })) } : {}, negocio: l ? l.some(s => s.tarifa.ambito === "negocio") : t.ambito === "negocio", casa: !!l && l.some(s => s.tarifa.ambito === "hogar"), oferta: f.oferta, energia: t.energia, anual: v.anual || null, auto: crm, tiene: v.tiene, prueba: f.modo === "prueba" });
   const de = x => ({ tarifa: { ...x.tarifa, mesPrecio: x.tarifa.datos.mesPrecio }, anual: x.anual, potencia: x.potencia });
   const d = await contratoDe(env, url.origin, l ? { ...e, suministros: l.map(s => ({ nombre: s.nombre, ...de(s) })) } : { ...e, suministros: undefined, ...de(v) });
   if (l ? l.some((s, i) => !s.tarifa.mano && d.suministros[i].tarifa.mano) : !t.mano && d.tarifa.mano) throw new Fallo(409, "Los precios de esta oferta han cambiado desde que te la enviamos. No se ha enviado nada: pide un estudio nuevo.");

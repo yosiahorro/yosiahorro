@@ -132,7 +132,7 @@ async function enviaPartes(env, cfg, s, archivos, ensayo, tope) {
     try {
       // Con la misma tarifa pero otros precios, la del catálogo no es la que ha firmado
       if (x.tarifa.mano) throw new FalloCrm("revisar", "Es una oferta escrita a mano: tramítala tú. No se ha enviado nada.");
-      const contrato = contratoDe({ id: `${s.id}-${p.n}`, datos: JSON.stringify({ ...d, suministros: undefined, tarifa: x.tarifa, suministro: x.suministro }) }, cfg);
+      const contrato = contratoDe({ id: `${s.id}-${p.n}`, datos: JSON.stringify({ ...d, ...d.titular && x.tarifa.ambito === "hogar" ? { titular: undefined, nombre: d.titular.nombre, nif: d.titular.nif } : {}, suministros: undefined, tarifa: x.tarifa, suministro: x.suministro }) }, cfg);
       const { van, fuera } = await documentos(env, archivos.filter(f => f.campo === `factura-${p.n}` || f.campo.startsWith("dni-")), leidos); contrato.documents = van;
       await queda("enviado", notas(ensayo, await creaSinMalos(env, cfg, contrato, ensayo), fuera));
     } catch (e) {

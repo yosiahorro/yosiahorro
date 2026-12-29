@@ -10,3 +10,4 @@
 @media(max-width:560px){.lsu{max-height:none}}
 #lsn .s{outline:0!important}.lsu li>span:empty{display:none}.lsu .lk{min-height:40px}
 #tsum .tps span{padding:8px 4px;align-content:center;line-height:1.2;font-size:17px;text-align:center}#tsum .tps small{display:block;font-weight:400;font-size:14px}@media(min-width:561px){#tipo2 #tsum .tps{grid-template-columns:repeat(4,1fr);gap:8px}#tipo2 #tsum .tps span{font-size:15px;min-height:56px}#tipo2 #tsum .tps small{font-size:13px}}
+#tipo1 #tsum{margin-top:0}#tipo2 #eleg .seg{margin-top:14px}#tipo2 #eleg .seg span{min-height:44px;font-size:16px}#tipo2 #tsum .tps{margin-top:10px}
