@@ -15,7 +15,7 @@ function base() {
   const db = new DatabaseSync(":memory:"), dir = new URL("./migraciones/", import.meta.url);
   for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
   const orden = (q, v = []) => ({ bind: (...x) => orden(q, x), first: async () => db.prepare(q).get(...v) ?? null, all: async () => ({ results: db.prepare(q).all(...v) }), run: async () => db.prepare(q).run(...v) });
-  return { prepare: q => orden(q) };
+  return { prepare: q => orden(q), batch: async l => { for (const x of l) await x.run(); } };
 }
 let pedidos, responde;
 globalThis.fetch = async (url, o) => { assert.ok(["follow", "manual"].includes(o.redirect ?? "follow"), "Cloudflare no admite otro valor"); pedidos.push({ url, clave: o.headers.authorization, cuerpo: o.body && JSON.parse(o.body) }); return responde(url); };
@@ -27,7 +27,7 @@ async function monta({ modo = "prueba", real = false, datos = DATOS, archivos = 
   await env.DB.prepare("INSERT INTO ajustes VALUES ('crm', ?)").bind(JSON.stringify({ url: "https://crm.example/api", real, tarifas: { [ID]: { retailer: "PRUEBA", tariff: "PLAN 1", access: "2.0TD" } } })).run();
   await env.DB.prepare("INSERT INTO solicitudes (id, tipo, estado, modo, creada, token, datos) VALUES ('s1', 'contrato', 'nueva', ?, 1, '', ?)").bind(modo, JSON.stringify(datos)).run();
   for (const [i, [campo, bytes]] of archivos.entries()) await env.DB.prepare("INSERT INTO archivos VALUES (?, 's1', ?, 'nombre de Ana.pdf', 'application/pdf', ?)").bind(`s1/${i}`, campo, bytes).run();
-  await encola(env, "s1");
+  await encola(env, await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ?").bind("s1").first());
   return env;
 }
 const nunca = () => assert.fail("no debía avisar");

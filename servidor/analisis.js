@@ -1,6 +1,7 @@
 // Análisis de la web y de los estudios. Se guardan contadores por día y en qué acaba cada solicitud, sin datos de personas.
 import { hoyES, sumaMeses } from "./correo.js";
-import { deQuien, filtroDe, opcionesDe, suyo } from "./equipo.js";
+import { deQuien, filtroDe, opcionesDe, repartoDe, suyo } from "./equipo.js";
+import { DIAS_COMPARATIVA, DIAS_CONTRATADO } from "./estudio.js";
 import { cabecera, contiene, filtros, hoja, palabras, pie, uno, vuelta } from "./lista.js";
 import { cifras, esc, et, fila as filaDe, pagina, vacio } from "./pagina.js";
 
@@ -50,15 +51,16 @@ export function viaDe(req, e) {
 }
 
 // ---------- En qué acaba cada solicitud y cada estudio ----------
-const INSERTA = "INSERT INTO resultados (id, ref, clase, modo, dia, ambito, energia, compania, oferta, origen, comparo, ahorro, grupo, canal) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
+const INSERTA = "INSERT INTO resultados (id, ref, clase, modo, dia, ambito, energia, compania, oferta, origen, comparo, ahorro, grupo, canal, contratos) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)";
 export async function anotaSolicitud(env, s) {
-  const d = JSON.parse(s.datos), t = d.tarifa, v = d.via || {}, id = crypto.randomUUID();
-  await env.DB.prepare(`${INSERTA} ON CONFLICT DO NOTHING`).bind(id, s.id, s.tipo, s.modo, hoyES(s.creada), s.tipo === "negocio" ? "negocio" : t?.ambito || v.ambito || "hogar", t ? t.peaje === "3.0TD" ? "luz3" : t.energia : "", t?.datos.compania || "", t ? `${t.datos.compania}, ${t.datos.tarifa}` : "", v.origen || "directa", v.comparo ? 1 : 0, null, id, s.canal ?? null).run();
+  const d = JSON.parse(s.datos), v = d.via || {}, id = crypto.randomUUID(), l = d.suministros, unas = l && new Set(l.map(x => x.tarifa.datos.compania));
+  const t = l ? { ambito: l[0].tarifa.ambito, energia: "varios", datos: { compania: unas.size > 1 ? "Varias compañías" : [...unas][0], tarifa: `${l.length} suministros` } } : d.tarifa;
+  await env.DB.prepare(`${INSERTA} ON CONFLICT DO NOTHING`).bind(id, s.id, s.tipo, s.modo, hoyES(s.creada), s.tipo === "negocio" ? "negocio" : t?.ambito || v.ambito || "hogar", t ? t.peaje === "3.0TD" ? "luz3" : t.energia : "", t?.datos.compania || "", t ? `${t.datos.compania}, ${t.datos.tarifa}` : "", v.origen || "directa", v.comparo ? 1 : 0, null, id, s.canal ?? null, l?.length || 1).run();
 }
 const DE_EJEMPLO = /\bde ejemplo$/i;
 export async function anotaEstudio(env, ref, c, canal = null) {
   if (DE_EJEMPLO.test(c.nombre)) return;
-  const f = c.campos, ambito = f.s === "negocio" ? "negocio" : "hogar", energia = f.k === "gas" ? "gas" : ambito === "negocio" && f.peaje !== "2" ? `luz${f.peaje === "6" ? 6 : 3}` : "luz";
+  const f = c.campos, ambito = f.s === "negocio" ? "negocio" : "hogar", energia = c.suministros ? "varios" : f.k === "gas" ? "gas" : ambito === "negocio" && f.peaje !== "2" ? `luz${f.peaje === "6" ? 6 : 3}` : "luz";
   const compania = (f.compania || "").trim().slice(0, 40), oferta = [compania, (f.tarifa || "").trim().slice(0, 50)].filter(Boolean).join(", "), ahorro = Math.round(c.anual / 10) * 10;
   // Varios estudios al mismo cliente cuentan como un cliente, salvo que sean de otro suministro. El nombre se mira en la copia de 7 días y no pasa a la estadística
   const ya = await env.DB.prepare("SELECT r.grupo FROM comparativas c JOIN resultados r ON r.ref = c.id WHERE c.id <> ?1 AND r.resultado IN ('pendiente', 'firma') AND r.ambito = ?2 AND r.energia = ?3 AND json_extract(c.datos, '$.nombre') = ?4 COLLATE NOCASE AND c.canal IS ?5 AND coalesce(json_extract(c.datos, '$.campos.suministro'), '') = ?6 LIMIT 1").bind(ref, ambito, energia, c.nombre, canal, f.suministro || "").first();
@@ -66,7 +68,7 @@ export async function anotaEstudio(env, ref, c, canal = null) {
   await env.DB.batch([
     // La misma oferta repetida para el mismo cliente es una corrección: vale la última
     env.DB.prepare("DELETE FROM resultados WHERE grupo = ? AND oferta = ? AND resultado = 'pendiente' AND ref <> ?").bind(grupo, oferta, ref),
-    env.DB.prepare(`${INSERTA} ON CONFLICT (ref) DO UPDATE SET ambito = excluded.ambito, energia = excluded.energia, compania = excluded.compania, oferta = excluded.oferta, ahorro = excluded.ahorro`).bind(id, ref, "estudio", "real", hoyES(), ambito, energia, compania, oferta, "panel", 0, ahorro, grupo, canal),
+    env.DB.prepare(`${INSERTA} ON CONFLICT (ref) DO UPDATE SET ambito = excluded.ambito, energia = excluded.energia, compania = excluded.compania, oferta = excluded.oferta, ahorro = excluded.ahorro, contratos = excluded.contratos`).bind(id, ref, "estudio", "real", hoyES(), ambito, energia, compania, oferta, "panel", 0, ahorro, grupo, canal, c.suministros?.filter(s => s.entra).length || 1),
   ]);
 }
 // Al borrar los datos de una persona, la estadística se queda sin nada que la una a ella
@@ -83,23 +85,41 @@ export const caducaAnalisis = (env, ahora = Date.now()) => {
 };
 // Enviado a firma sigue abierto: ya es cliente en el panel, pero todavía no cuenta como contrato
 export const RESULTADO = { pendiente: "Sin marcar", firma: "Enviado a firma", contratado: "Contratado", perdido: "Perdido", excluido: "No cuenta" };
-async function marca(env, r, valor) {
+async function marca(env, r, valor, conEstudio = true) {
+  // Al marcar un contrato pedido desde un estudio se marca el estudio, que es quien lleva el ahorro, y él marca este
+  const est = conEstudio && r.ref && await env.DB.prepare("SELECT x.id, x.ref, x.grupo FROM solicitudes s JOIN resultados x ON x.id = json_extract(s.datos, '$.estudio') WHERE s.id = ?").bind(r.ref).first();
+  if (est) await marca(env, est, valor);
   const cerrado = valor === "pendiente" ? null : hoyES();
+  const reparto = valor === "contratado" ? JSON.stringify(await repartoDe(env, (await env.DB.prepare("SELECT canal FROM resultados WHERE id = ?").bind(r.id).first())?.canal)) : null;
   // Un estudio hecho desde una solicitud la lleva detrás: al enviarlo a firma o contratarlo, y al deshacerlo
-  const sol = await env.DB.prepare("SELECT s.id, x.resultado, r.resultado antes FROM comparativas c JOIN resultados r ON r.ref = c.id JOIN solicitudes s ON s.id = json_extract(c.datos, '$.campos.solicitud') AND (s.canal IS c.canal OR c.canal IS NULL) JOIN resultados x ON x.ref = s.id WHERE c.id = ?").bind(r.ref || "").first();
+  // Un contrato pedido desde un estudio sabe siempre cuál es, aunque la copia del estudio ya se haya borrado
+  const sol = await env.DB.prepare("SELECT s.id, x.resultado, (SELECT resultado FROM resultados WHERE id = ?2) antes FROM solicitudes s JOIN resultados x ON x.ref = s.id WHERE json_extract(s.datos, '$.estudio') = ?2 AND x.resultado <> 'excluido' OR s.id = (SELECT json_extract(c.datos, '$.campos.solicitud') FROM comparativas c WHERE c.id = ?1 AND (s.canal IS c.canal OR c.canal IS NULL)) ORDER BY s.creada DESC LIMIT 1").bind(r.ref || "", r.id).first();
   const cliente = v => v === "firma" || v === "contratado";
-  if (sol && (cliente(valor) ? ["pendiente", "firma"].includes(sol.resultado) : cliente(sol.antes) && sol.resultado === sol.antes)) await marcaSolicitud(env, sol.id, valor);
+  if (sol && (cliente(valor) ? ["pendiente", "firma"].includes(sol.resultado) : cliente(sol.antes) && sol.resultado === sol.antes)) await marcaSolicitud(env, sol.id, valor, false);
+  // El contrato de los dos es uno solo: cuenta el del estudio
+  if (sol) await env.DB.prepare("UPDATE resultados SET doble = ? WHERE ref = ?").bind(valor === "contratado" ? 1 : 0, sol.id).run();
   await env.DB.batch([
     // Si un cliente tenía varios estudios, contratar uno cierra los demás, y solo uno puede estar en firma
     valor === "firma" ? env.DB.prepare("UPDATE resultados SET resultado = CASE id WHEN ?1 THEN 'firma' ELSE 'pendiente' END, cerrado = CASE id WHEN ?1 THEN ?2 END WHERE grupo = ?3").bind(r.id, cerrado, r.grupo)
       : valor === "contratado" ? env.DB.prepare("UPDATE resultados SET resultado = CASE id WHEN ?1 THEN 'contratado' ELSE 'perdido' END, cerrado = ?2 WHERE grupo = ?3").bind(r.id, cerrado, r.grupo)
       : env.DB.prepare("UPDATE resultados SET resultado = ?1, cerrado = ?2 WHERE grupo = ?3").bind(valor, cerrado, r.grupo),
     env.DB.prepare("UPDATE solicitudes SET estado = ? WHERE id = ? AND estado <> 'incompleta'").bind(valor === "pendiente" ? "nueva" : "hecha", r.ref || ""),
+    // Con el contrato queda el reparto de la comisión que había ese día. Si se deshace, se borra
+    env.DB.prepare("UPDATE resultados SET reparto = CASE resultado WHEN 'contratado' THEN coalesce(reparto, ?) END WHERE grupo = ?").bind(reparto, r.grupo),
   ]);
 }
-export async function marcaSolicitud(env, ref, valor) {
+export async function marcaSolicitud(env, ref, valor, conEstudio = true) {
   const r = ref && await env.DB.prepare("SELECT id, ref, grupo FROM resultados WHERE ref = ?").bind(ref).first();
-  if (r) await marca(env, r, valor);
+  if (r) await marca(env, r, valor, conEstudio);
+}
+// Al terminar un contrato pedido desde un estudio, el estudio pasa a llevarlo. La solicitud de la que salió ya está atendida: cuenta el contrato
+export async function enlazaEstudio(env, s) {
+  const { copia } = JSON.parse(s.datos), hoy = hoyES(), antes = (await env.DB.prepare("SELECT json_extract(datos, '$.campos.solicitud') id FROM comparativas WHERE id = ?").bind(copia).first())?.id;
+  await anotaSolicitud(env, s);
+  await env.DB.batch([
+    ...antes && antes !== s.id ? [env.DB.prepare("UPDATE resultados SET resultado = 'excluido', cerrado = ? WHERE ref = ? AND EXISTS (SELECT 1 FROM solicitudes WHERE id = ? AND canal IS ?)").bind(hoy, antes, antes, s.canal), env.DB.prepare("UPDATE solicitudes SET estado = 'hecha' WHERE id = ? AND estado = 'nueva' AND canal IS ?").bind(antes, s.canal)] : [],
+    env.DB.prepare("UPDATE comparativas SET datos = json_set(datos, '$.campos.solicitud', ?) WHERE id = ?").bind(s.id, copia),
+  ]);
 }
 export const resultadoDe = (env, ref) => env.DB.prepare("SELECT id, resultado FROM resultados WHERE ref = ?").bind(ref).first();
 const LETRA = { firma: "am", contratado: "ve", perdido: "gr", excluido: "gr", pendiente: "gr" };
@@ -110,7 +130,7 @@ export const botones = (r, vuelve, corto = false) => {
   return `<form method="post" action="/panel/analisis/marcar" class="mar"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="vuelve" value="${esc(vuelve)}">${r.resultado === "pendiente" ? b("firma", corto ? "A firma" : "Enviado a firma", "g") + b("contratado", "Contratado") + b("perdido", "Perdido", "g") + b("excluido", "No cuenta", "g") : r.resultado === "firma" ? (corto ? "" : etResultado("firma")) + b("contratado", corto ? "Contratado" : "Ya ha contratado") + b("perdido", "Perdido", "g") + (corto ? "" : b("pendiente", "Deshacer", "g")) : (corto ? "" : etResultado(r.resultado)) + b("pendiente", "Deshacer", "g")}</form>`;
 };
 
-const ENERGIA = { luz: "Luz", luz3: "Luz 3.0TD", luz6: "Luz 6.1TD", gas: "Gas" }, CLASE = { contrato: "Pidió contrato", llamada: "Pidió llamada", negocio: "Pidió estudio en la web", estudio: "Estudio del panel" };
+const ENERGIA = { luz: "Luz", luz3: "Luz 3.0TD", luz6: "Luz 6.1TD", gas: "Gas", varios: "Varios suministros" }, CLASE = { contrato: "Pidió contrato", llamada: "Pidió llamada", negocio: "Pidió estudio en la web", estudio: "Estudio del panel" };
 const dia = d => d.split("-").reverse().join("/"), nf = (n, d = 0) => n.toLocaleString("es-ES", { maximumFractionDigits: d, useGrouping: "always" }), num = (n, uno, varios) => `${nf(n)} ${n === 1 ? uno : varios}`;
 
 async function paginaMarcar(req, env, url, y) {
@@ -132,7 +152,7 @@ async function paginaMarcar(req, env, url, y) {
   return pagina("Marcar contratos", `<style>.fx{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,150px) 412px}.fx.sin>div:first-child>a{color:#4a6458;pointer-events:none}@media(max-width:1000px){.fx{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fx .bs{grid-column:1/-1}}@media(max-width:560px){.fx{grid-template-columns:minmax(0,1fr)}}</style>${y.jefe ? `<a class="vo" href="/panel/analisis">‹ Análisis</a>` : ""}<h1>¿En qué acabó cada uno?</h1><p class="s" style="max-width:75ch;margin:-8px 0 20px">Si un cliente tenía varios estudios, basta con marcar el bueno. «No cuenta» es para pruebas y repetidos.</p>
 ${cabecera("/panel/analisis/marcar", f, "Nombre, teléfono, tarifa…", ["ver", [["", "Sin marcar", n[""]], ["firma", "Enviados a firma", n.firma], ["cerrados", "Cerrados este último mes", n.cerrados]]], [["clase", "De dónde viene", [["", "Todos"], ...Object.entries(CLASE)]], ...gente.length ? [["de", "De quién", gente]] : []])}
 ${l.length ? `<ul class="fs">${l.map(fila).join("")}</ul>${pie("/panel/analisis/marcar", f, h, n[f.ver])}` : filtra ? vacio("Ninguno coincide", "Prueba con otra palabra o quita algún filtro.") : vacio(f.ver ? "Todavía no hay ninguno" : "Está todo marcado")}
-<p class="s" style="margin-top:28px;max-width:80ch">El nombre desaparece cuando se borran sus datos: a los 7 días en los estudios y a los ${Number(env.DIAS)} en las solicitudes. Después lo puedes seguir marcando por la fecha, la oferta y el ahorro.</p>`);
+<p class="s" style="margin-top:28px;max-width:80ch">El nombre desaparece cuando se borran sus datos: a los ${DIAS_COMPARATIVA} días en los estudios (${DIAS_CONTRATADO} si contrató) y a los ${Number(env.DIAS)} en las solicitudes. Después lo puedes seguir marcando por la fecha, la oferta y el ahorro.</p>`);
 }
 
 // ---------- Cuentas ----------
@@ -146,7 +166,7 @@ export function resume({ medidas, res }, ambito = "") {
 // Cada cliente cuenta una vez, aunque tenga varios estudios
 export function conversion(filas) {
   const g = new Map(); for (const r of filas) { const a = g.get(r.grupo); g.set(r.grupo, ["contratado", "firma", "pendiente"].find(x => a === x || r.resultado === x) || "perdido"); }
-  const v = [...g.values()]; return { total: v.length, si: v.filter(x => x === "contratado").length, firma: v.filter(x => x === "firma").length, pendientes: v.filter(x => x === "pendiente").length };
+  const v = [...g.values()]; return { total: v.length, si: v.filter(x => x === "contratado").length, firma: v.filter(x => x === "firma").length, pendientes: v.filter(x => x === "pendiente").length, contratos: filas.reduce((s, r) => s + (r.resultado === "contratado" ? r.contratos || 1 : 0), 0) }; // con varios suministros, un cliente son varios contratos
 }
 const pct = (a, b) => b >= MINIMO ? `${nf(a / b * 100, a / b < .1 ? 1 : 0)} %` : "";
 
@@ -172,7 +192,7 @@ export async function lee(env, modo, { desde, hasta }) {
   const [m, d, r] = await env.DB.batch([
     env.DB.prepare(`SELECT evento, ambito, energia, detalle, origen, dispositivo, sum(n) n FROM medidas WHERE modo = ?1 AND ${entre} GROUP BY 1, 2, 3, 4, 5, 6`).bind(modo, desde, hasta),
     env.DB.prepare(`SELECT dia, evento, ambito, sum(n) n FROM medidas WHERE modo = ?1 AND ${entre} AND evento IN ('visita', 'compara') GROUP BY 1, 2, 3`).bind(modo, desde, hasta),
-    env.DB.prepare(`SELECT clase, dia, ambito, energia, compania, oferta, origen, comparo, ahorro, grupo, resultado FROM resultados WHERE (clase = 'estudio' OR modo = ?1) AND ${entre} ORDER BY dia DESC LIMIT 20000`).bind(modo, desde, hasta),
+    env.DB.prepare(`SELECT clase, dia, ambito, energia, compania, oferta, origen, comparo, ahorro, grupo, resultado, contratos FROM resultados WHERE (clase = 'estudio' OR modo = ?1) AND ${entre} ORDER BY dia DESC LIMIT 20000`).bind(modo, desde, hasta),
   ]);
   return { medidas: m.results, dias: d.results, res: r.results };
 }
@@ -225,8 +245,8 @@ function cuerpo(datos, ambito, per) {
   const ce = conversion(estudios), media = l => { const c = l.filter(r => r.ahorro > 0); return c.length ? `${nf(Math.round(c.reduce((s, r) => s + r.ahorro, 0) / c.length / 10) * 10)} €` : ""; };
   const por = k => { const m = new Map(); for (const r of estudios) { const n = r[k] || "Sin nombre"; m.set(n, [...m.get(n) || [], r]); } return [...m].sort((a, b) => b[1].length - a[1].length).slice(0, 30).map(([n, l]) => [esc(n), l.length, media(l), l.filter(r => r.resultado === "contratado").length, l.filter(r => r.resultado === "firma").length, l.filter(r => r.resultado === "perdido").length, l.filter(r => r.resultado === "pendiente").length]); };
   const cabE = p => [p, "Estudios", "Ahorro medio al año", "Contratados", "En firma", "Perdidos", "Sin marcar"];
-  const tipos = [["hogar", "Hogar"], ["negocio", "Negocio"]].filter(([a]) => !ambito || a === ambito).map(([a, t]) => { const l = estudios.filter(r => r.ambito === a), c = conversion(l); return [t, l.length, c.total, media(l), c.si]; }).filter(f => f[1]);
-  const cw = conversion(web), arriba = cifras([[nf(cuenta("visita")), "visitas a la web"], [nf(cuenta("compara")), "facturas comparadas"], [nf(web.length), "solicitudes de la web"], [nf(cw.si), "contratos de la web"], [nf(ce.si), "contratos de estudios"], ...cw.firma + ce.firma ? [[nf(cw.firma + ce.firma), "en firma ahora"]] : []]);
+  const tipos = [["hogar", "Hogar"], ["negocio", "Negocio"]].filter(([a]) => !ambito || a === ambito).map(([a, t]) => { const l = estudios.filter(r => r.ambito === a), c = conversion(l); return [t, l.length, c.total, media(l), c.contratos]; }).filter(f => f[1]);
+  const cw = conversion(web), arriba = cifras([[nf(cuenta("visita")), "visitas a la web"], [nf(cuenta("compara")), "facturas comparadas"], [nf(web.length), "solicitudes de la web"], [nf(cw.si), "contratos de la web"], [nf(ce.contratos), "contratos de estudios"], ...cw.firma + ce.firma ? [[nf(cw.firma + ce.firma), "en firma ahora"]] : []]);
   return `${arriba}<nav class="ind" aria-label="Partes de esta página">${PARTES.map(([i, t]) => `<a href="#${i}">${t}</a>`).join("")}</nav>
 ${seccion("contrato", "¿Cuántos acaban en contrato?", `Cuenta lo que tú marcas. Un cliente sin marcar todavía no suma como contrato. El porcentaje aparece a partir de ${MINIMO} casos.`, conv)}
 ${seccion("camino", "El camino en la web", ambito ? "Las visitas son de todos: no se sabe si son de hogar o de negocio hasta que empiezan a rellenar." : "", emb + (notas.length ? `<p class="s" style="margin-top:16px">${notas.join(" ")}</p>` : ""))}
@@ -268,5 +288,5 @@ export async function panelAnalisis(req, env, url, p, y) {
   const enlace = (x, t, ya) => `<a href="${ir(x)}"${ya ? ' aria-current="true"' : ""}>${t}</a>`;
   const arriba = `<div class="fl">${muestra ? "" : `<nav class="fil" aria-label="Fechas">${Object.entries(PERIODOS).map(([k, t]) => enlace({ p: k }, t, per.p === k)).join("")}</nav>`}<nav class="fil" aria-label="Para quién">${[["", "Hogar y negocio"], ["hogar", "Solo hogar"], ["negocio", "Solo negocio"]].map(([k, t]) => enlace({ a: k }, t, ambito === k)).join("")}</nav></div>${muestra ? "" : `<details${per.p ? "" : " open"} style="margin:-12px 0 18px"><summary>Elegir fechas</summary><form class="fil" action="/panel/analisis"><label>Desde<input type="date" name="desde" value="${per.desde}" required></label><label>Hasta<input type="date" name="hasta" value="${per.hasta}" required></label>${ambito ? `<input type="hidden" name="a" value="${ambito}">` : ""}${q.get("m") ? `<input type="hidden" name="m" value="${modo}">` : ""}<button>Ver</button></form></details>`}`;
   const aviso = muestra ? `<p class="av"><b>Datos inventados</b> para ver cómo quedará la página. <a href="/panel/analisis">Ver tus datos</a></p>` : modo === "prueba" ? `<p class="av">${env.MODO === "real" ? `Estás viendo la fase de prueba. <a href="/panel/analisis">Ver los datos reales</a>` : `La web está en fase de prueba. Al abrirla, estas cifras empiezan de cero, menos tus estudios. <a href="/panel/analisis?ejemplo=1">Ver un ejemplo con datos inventados</a>`}</p>` : "";
-  return pagina("Análisis", `${ESTILO}<div class="cab"><h1>Análisis</h1>${muestra ? "" : `<a class="bt" href="/panel/analisis/marcar">Marcar contratos</a>`}</div>${aviso}${arriba}${pend ? `<div class="falta"><span><b>${num(pend, "cliente", "clientes")} sin marcar.</b> Di en qué acabaron para que las conversiones salgan bien.</span><a class="bt" href="/panel/analisis/marcar">Marcar</a></div>` : ""}${cuerpo(datos, ambito, per)}`);
+  return pagina("Análisis", `${ESTILO}<h1>Análisis</h1>${aviso}${arriba}${pend ? `<div class="falta"><span><b>${num(pend, "cliente", "clientes")} sin marcar.</b> Di en qué acabaron para que las conversiones salgan bien.</span><a class="bt" href="/panel/analisis/marcar">Marcar</a></div>` : ""}${cuerpo(datos, ambito, per)}`);
 }

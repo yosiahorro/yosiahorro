@@ -1,0 +1,11 @@
+/* Varios suministros en un estudio. Va con varios.js */
+#paso2 h3,#paso3 h3{font:700 20px/1.2 Gabarito,sans-serif;margin:28px 0 12px}#tact{border-top:1px solid #cfe0d7;padding-top:22px}
+#tsum>.seg{margin:10px 0 0;background:none;padding:0;gap:10px}#tsum>.seg span{min-height:64px;border:1.5px solid #cfe0d7;border-radius:14px;font-size:18px}#tsum>.seg input:checked+span{border-color:#06402a}#tsum>.g{margin-top:16px}#tipo2 #tsum>.seg{margin-top:14px}#tipo2 #tsum>.seg span{min-height:48px;font-size:16px}#tipo2{margin-bottom:22px}
+.cu{margin:-6px 0 12px;color:#4a6458;font-size:15px}.lsu{list-style:none;margin:0 0 12px;padding:4px;display:grid;gap:6px;max-height:348px;overflow-y:auto;overscroll-behavior:contain;background:#f1f5f3;border-radius:14px}
+.lsu li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:8px 12px;background:#fff;border:1.5px solid transparent;border-radius:11px}.lsu li.act{border-color:#06402a}.lsu li.falta{background:#fff9e0}.lsu li.no,.lsu li.sin,.lsu li.fuera{background:#f8faf9}
+.lsu .ir{min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:400;color:#052a1b}.lsu .ir b{display:block;font-size:16px;line-height:1.25;overflow-wrap:anywhere}.lsu .ir small{display:block;font-size:14px;line-height:1.3;color:#4a6458}.lsu li:is(.no,.sin,.fuera) .ir b{color:#4a6458}
+.lsu em{font:700 20px/1.1 Gabarito,sans-serif;color:#087a45;text-align:right}.lsu em small{display:block;font:400 13px/1.25 Figtree,sans-serif;color:#4a6458;max-width:15ch}.lsu .falta em small{color:#7a5200;font-weight:600}
+.lsu li>span{grid-column:1/-1;display:flex;gap:4px 18px}.lsu .lk{min-height:44px;font-size:15px}.lsu .seg2{color:#fff;background:#b3261e;text-decoration:none;border-radius:9px;padding:2px 12px}
+.mas1{margin-top:22px;padding:16px;border:1.5px dashed #789186;border-radius:14px;display:grid;gap:8px;justify-items:start}#tof{outline:0;scroll-margin-top:12px}#tof .mar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}
+@media(max-width:560px){.lsu{max-height:none}}
+#lsn .s{outline:0!important}.lsu li>span:empty{display:none}.lsu .lk{min-height:40px}

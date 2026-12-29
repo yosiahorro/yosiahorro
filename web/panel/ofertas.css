@@ -1,0 +1,8 @@
+/* La lista de ofertas de Estudios: buscar, ordenar y filtrar. Va con ofertas.js */
+.ofb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-bottom:12px}.ofb .an{grid-column:1/-1}
+.ofb .hs{border:0;margin:0;padding:0}.ofb .hs legend{padding:0;font-weight:600;font-size:15px}.ofb .hs div{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:4px;background:#e3fbee;border-radius:10px;padding:4px}
+.ofb .hs button{min-height:44px;padding:4px 8px;border:0;background:none;font-size:15px;color:#052a1b;border-radius:8px}.ofb .hs button[aria-pressed=true]{background:#06402a;color:#fff}
+.ofc{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;min-height:36px;margin-bottom:8px;font-size:15px;color:#4a6458}.ofc button,.ofm{min-height:44px;padding:2px 4px;border:0;background:none;color:#087a45;text-decoration:underline;text-underline-offset:3px;font-size:15px}
+.ofm{display:block;margin:8px auto 0}.of .top.el{background:#06402a;color:#fff}.of .com{display:inline-block;margin-top:3px;border-radius:6px;padding:1px 8px;background:#ffe27a;color:#052a1b;font-size:13px;font-weight:700}
+.of .nin{margin:0;padding:18px;border:1.5px dashed #cfe0d7;border-radius:12px;text-align:center;color:#4a6458}
+.ofs{border:0;margin:0;padding:0}.ofb[hidden]+.ofc{margin-top:0}
