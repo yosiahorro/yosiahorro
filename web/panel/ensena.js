@@ -1,26 +1,25 @@
-// «Enseñar al cliente»: el estudio completo, con las dos hojas del PDF, a pantalla completa y con zoom. No enseña nada interno: ni avisos de la tarifa ni otras ofertas.
+// Botón «Ver»: el estudio completo, con las dos hojas del PDF, a pantalla completa. Se acerca con dos dedos, sin botones. No enseña nada interno: ni avisos de la tarifa ni otras ofertas.
 import { ent, hojaCuentas, pagina } from "./dibujo.js";
 
 const el = (t, p = {}, ...h) => { const e = Object.assign(document.createElement(t), p); e.append(...h); return e; };
 const TOPE = 5, FORMA = 1754 / 1240, HUECO = 14; // las hojas son A4
 export function ensena(d) {
-  const hojas = [pagina(d), hojaCuentas(d)], bot = (textContent, etiqueta) => { const b = el("button", { type: "button", textContent }); if (etiqueta) b.setAttribute("aria-label", etiqueta); return b; };
+  const hojas = [pagina(d), hojaCuentas(d)];
   hojas.forEach((h, i) => { h.setAttribute("role", "img"); h.setAttribute("aria-label", i ? "Segunda hoja, con las cuentas" : `Estudio para ${d.nombre}: ahorra ${ent(d.anual)} € al año con ${d.o.compania} ${d.o.tarifa}`); });
-  const menos = bot("−", "Alejar"), mas = bot("+", "Acercar"), cierra = bot("Cerrar"), papel = el("div", { className: "papel" }, ...hojas), zona = el("div", { className: "zona", tabIndex: 0 }, papel);
-  const v = el("dialog", { id: "ensena" }, el("header", {}, el("img", { src: "/app/logo.svg", alt: "YoSíAhorro" }), menos, mas, cierra), zona);
+  const cierra = el("button", { type: "button", textContent: "Cerrar" }), papel = el("div", { className: "papel" }, ...hojas), zona = el("div", { className: "zona", tabIndex: 0 }, papel);
+  const v = el("dialog", { id: "ensena" }, el("header", {}, el("img", { src: "/app/logo.svg", alt: "YoSíAhorro" }), cierra), zona);
   v.setAttribute("aria-label", `Estudio para ${d.nombre}`);
 
   // En apaisado, las dos hojas a la vez; de pie, una debajo de otra. En el móvil, a todo lo ancho
   let z = 1, base = 0;
   const mide = () => { const W = zona.clientWidth - 2 * HUECO, H = zona.clientHeight - 2 * HUECO, dos = W > H * 1.1 && W >= 900; papel.classList.toggle("dos", dos); base = dos ? Math.min((W - HUECO) / 2, H / FORMA) : W < 600 || H < 500 ? Math.min(W, 900) : Math.min(W, H / FORMA); aplica(); };
-  const aplica = () => { papel.style.setProperty("--a", `${base * z}px`); menos.disabled = z <= 1; mas.disabled = z >= TOPE; };
+  const aplica = () => papel.style.setProperty("--a", `${base * z}px`);
   // Lo que hay en el punto (x, y) de la pantalla se queda en su sitio al acercar
   function acerca(n, x, y) {
-    n = Math.min(TOPE, Math.max(1, n)); if (n === z) return; const r = zona.getBoundingClientRect(); x ??= r.left + r.width / 2; y ??= r.top + r.height / 2;
+    n = Math.min(TOPE, Math.max(1, n)); if (n === z) return;
     const a = papel.getBoundingClientRect(), fx = (x - a.left) / a.width, fy = (y - a.top) / a.height; z = n; aplica();
     const b = papel.getBoundingClientRect(); zona.scrollLeft += b.left + fx * b.width - x; zona.scrollTop += b.top + fy * b.height - y;
   }
-  mas.onclick = () => acerca(z * 1.5); menos.onclick = () => acerca(z / 1.5 < 1.1 ? 1 : z / 1.5);
   zona.addEventListener("wheel", e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); acerca(z * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); } }, { passive: false });
   zona.ondblclick = e => acerca(z > 1 ? 1 : 2.5, e.clientX, e.clientY);
   // Pellizco: lo lleva la página, porque en la app del iPhone el zoom del navegador movería también los botones
