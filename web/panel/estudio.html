@@ -6,10 +6,10 @@
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;font:16px/1.5 Figtree,sans-serif;color:#052a1b;background:#fff}
 header{background:#1fe082;padding:18px max(3vw,16px);display:flex;flex-wrap:wrap;gap:4px 26px;align-items:baseline;font:700 24px Gabarito,sans-serif}header a{color:inherit;text-decoration:none}
-nav{display:flex;flex-wrap:wrap;gap:0 20px;font:600 16px Figtree,sans-serif}nav a{text-decoration:underline;text-underline-offset:4px;padding:8px 0}
+nav{display:flex;flex-wrap:wrap;gap:0 20px;font:600 16px Figtree,sans-serif}nav a{text-decoration:underline;text-underline-offset:4px;padding:8px 0}nav a[aria-current]{text-decoration-thickness:4px}
 h1,h2{font-family:Gabarito,sans-serif;line-height:1.1;margin:0}h1{font-size:34px}h2{font-size:23px;margin:34px 0 14px}p{margin:0}
-main{max-width:1380px;margin:auto;padding:28px max(3vw,16px) 60px;display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:0 56px;align-items:start}
-.intro{color:#4a6458;margin-top:8px}.s{font-size:14px;color:#4a6458}
+main{max-width:1380px;margin:auto;padding:28px max(3vw,16px) 60px}#editor{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:0 56px;align-items:start}
+.s{font-size:14px;color:#4a6458}
 .g{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;align-items:end}.g>*{grid-column:span 3}.g>.t{grid-column:span 2}.g>.w{grid-column:1/-1}
 label{display:block;font-weight:600;font-size:15px}label .s{font-weight:400}
 input:not([type=checkbox],[type=radio],[type=file]),select,textarea{display:block;width:100%;min-height:46px;font:inherit;font-weight:400;color:inherit;background:#fff;border:1.5px solid #789186;border-radius:9px;padding:8px 11px;margin-top:4px}textarea{resize:vertical}
@@ -23,25 +23,55 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 .lb{position:relative;display:inline-grid;place-items:center}.lb input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 .logo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;background:#e3fbee;border-radius:12px;padding:12px 14px}.logo p{flex:1 1 180px;font-size:15px}
 :focus-visible,label:has(:focus-visible)>span,.lb:has(:focus-visible){outline:3px solid #087a45;outline-offset:2px}
-#lhechas{list-style:none;margin:0;padding:0}#lhechas li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;border-top:1px solid #cfe0d7;padding:10px 0}#lhechas span{line-height:1.35;overflow-wrap:anywhere}#lhechas small{display:block;color:#4a6458;font-size:14px}#lhechas button{min-height:44px;padding:6px 13px;font-size:15px}
 .ver{position:sticky;top:16px;background:#eef3f0;border-radius:18px;padding:18px}.barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.barra .seg{margin:0 auto 0 0;background:#fff;width:270px;max-width:100%}
 #hoja{margin-top:16px;display:grid;gap:16px;place-items:center;min-height:min(62vh,560px)}#hoja canvas{display:block;max-width:100%;max-height:calc(100vh - 170px);width:auto;height:auto;border-radius:4px;box-shadow:0 8px 30px #052a1b2e}
 #vacio{text-align:center;max-width:34ch;color:#4a6458}#vacio img{width:120px;display:block;margin:0 auto 16px}#vacio b{display:block;font:700 23px/1.15 Gabarito,sans-serif;color:#052a1b;margin-bottom:6px}
 #nota-est{margin-top:12px}
-@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}.ver{position:static;margin-top:34px}#hoja canvas{max-height:none}}
+@media(max-width:1000px){#editor{grid-template-columns:minmax(0,1fr)}.ver{position:static;margin-top:34px}#hoja canvas{max-height:none}}
 @media(max-width:480px){.barra button{flex:1 1 130px}.barra .seg{width:100%}.of label>span{grid-template-columns:70px minmax(0,1fr) auto;gap:10px}}
+
+.cab{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}button.g1,a.g1{background:#1fe082;border-color:#1fe082;color:#052a1b;font-size:18px;min-height:54px;padding:10px 24px;border-radius:14px}button.g1:hover{background:#12cf73}
+.cif{display:grid;grid-template-columns:repeat(4,auto) 1fr;gap:14px 44px;align-items:center;margin:20px 0 24px;padding:22px 28px;border-radius:22px;background:#06402a;color:#fff;overflow:hidden;position:relative}.cif b{display:block;font:700 42px/1 Gabarito,sans-serif;color:#1fe082;font-variant-numeric:tabular-nums}.cif span{font-size:15px}.cif img{justify-self:end;height:104px;margin:-10px 0 -34px}
+.tabs{display:flex;gap:8px;margin-bottom:20px}.tabs button{border:0;background:#e3fbee;color:#052a1b;min-height:46px}.tabs button[aria-pressed=true]{background:#06402a;color:#fff}
+#fil{display:grid;grid-template-columns:2fr repeat(5,minmax(0,1fr));gap:12px;align-items:end}#fil.solo{grid-template-columns:2fr repeat(4,minmax(0,1fr))}#cuantos{margin:16px 0 12px;color:#4a6458;display:flex;gap:14px;align-items:center;flex-wrap:wrap}#cuantos button,.lk{min-height:36px;padding:2px 4px;border:0;background:none;color:#087a45;text-decoration:underline;text-underline-offset:3px;font-size:15px}
+#tarj{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}.tj{display:flex;flex-direction:column;gap:12px;padding:18px;border:1.5px solid #cfe0d7;border-radius:20px;background:#fff;transition:box-shadow .15s,border-color .15s}.tj:hover{border-color:#1fe082;box-shadow:0 10px 26px #052a1b1c}.tj.firma{background:#fff9e0;border-color:#f0cf55}.tj.contratado{background:#e3fbee;border-color:#1fe082}.tj.perdido,.tj.excluido{background:#f4f6f5}
+.tj .a{display:flex;justify-content:space-between;gap:10px;align-items:center}.tj i{display:grid;place-items:center;width:104px;height:46px;border-radius:9px;background:#fff;border:1px solid #cfe0d7;font:700 14px/1.1 Gabarito,sans-serif;text-align:center;padding:5px;overflow:hidden}.tj i.os{background:#052a1b}.tj i img{max-width:100%;max-height:34px;display:block}.et{display:inline-block;border-radius:7px;padding:3px 9px;font-weight:600;font-size:14px;background:#e3fbee}.et.luz{background:#ffe27a}.et.gas{background:#ffd3cb}
+.tj h3{margin:0;font:700 20px/1.2 Gabarito,sans-serif;overflow-wrap:anywhere}.tj h3+p{font-size:15px;color:#4a6458;line-height:1.35;margin-top:3px}.ahr{font:700 38px/1 Gabarito,sans-serif;color:#087a45;white-space:nowrap}.ahr small{font:500 15px Figtree,sans-serif;color:#4a6458}.tj .fe{font-size:14px;line-height:1.45;color:#4a6458;margin-top:auto}.tj .fe b{color:#052a1b}.tj .fe b.no{color:#b3261e}.tj .bs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tj .bs button{min-height:44px;padding:6px 10px;font-size:15px}.tj select{min-height:44px;margin:0;font-weight:600;font-size:15px;padding:6px 8px}.tj .lk{justify-self:start}.tj button.seg2{color:#fff;background:#b3261e;border-color:#b3261e;text-decoration:none;border-radius:9px;padding:2px 12px}
+.nada{text-align:center;padding:50px 16px;color:#4a6458}.nada img{width:120px;display:block;margin:0 auto 14px}.nada b{display:block;font:700 24px/1.2 Gabarito,sans-serif;color:#052a1b;margin-bottom:6px}#medias{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;background:#ffe27a;border-radius:14px;padding:12px 18px;margin-bottom:20px}#masw{text-align:center;margin-top:24px}
+#eq .cab{margin-bottom:14px}#eq .cab label{width:200px}.rk{overflow-x:auto}.rk table{border-collapse:collapse;width:100%;min-width:680px;font-variant-numeric:tabular-nums}.rk th,.rk td{text-align:right;padding:12px 0 12px 18px;border-top:1px solid #cfe0d7}.rk thead th{border:0;font-size:14px;color:#4a6458;font-weight:600}.rk th:first-child{text-align:left;padding-left:0}.rk tfoot th,.rk tfoot td{border-top:2px solid #06402a;font-weight:700}.rk .lk{font-size:16px;font-weight:700;text-align:left}.rk .ba{display:block;height:8px;border-radius:4px;background:#e3fbee;margin-top:5px;min-width:110px;overflow:hidden}.rk .ba u{display:block;height:100%;background:#0a9a57;border-radius:4px}
+.volver{margin-bottom:12px}.pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0 26px}.pasos button{display:flex;gap:9px;align-items:center;justify-content:flex-start;padding:8px 12px;border:0;background:#eef3f0;color:#052a1b;border-radius:12px;min-height:52px}.pasos span{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:#fff;font-size:15px}.pasos .ok span{background:#1fe082}.pasos [aria-current]{background:#06402a;color:#fff}.pasos [aria-current] span{color:#052a1b}
+.paso>h2:first-child{margin-top:0}.pie2{display:flex;gap:10px;justify-content:space-between;margin-top:28px;padding-top:20px;border-top:1px solid #cfe0d7}.pie2 .p{margin-left:auto}#eleg{display:grid;gap:10px}#eleg .seg{margin:0;background:none;padding:0;gap:10px}#eleg .seg span{min-height:64px;border:1.5px solid #cfe0d7;border-radius:14px;font-size:18px}#eleg .seg input:checked+span{border-color:#06402a}#deson{background:#e3fbee;border-radius:12px;padding:12px 16px;margin-bottom:20px}#deson a{color:#087a45;font-weight:600}
+.of .top{display:inline-block;background:#1fe082;color:#052a1b;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:700;margin-top:3px}#tira{position:fixed;inset:auto 0 0;z-index:5;display:none;justify-content:space-between;align-items:center;gap:12px;background:#06402a;color:#fff;padding:10px 16px}#tira b{font:700 24px/1 Gabarito,sans-serif;color:#1fe082}#tira button{background:#1fe082;border-color:#1fe082;color:#052a1b}
+@media(max-width:1000px){#tira:not([hidden]){display:flex}main{padding-bottom:110px}#fil,#fil.solo{grid-template-columns:1fr 1fr}#fil .q{grid-column:1/-1}.ver{scroll-margin-top:12px}}@media(max-width:700px){.cif{grid-template-columns:repeat(2,auto);gap:14px;padding:18px;align-items:start}.cif b{font-size:27px}.cif span{display:block;font-size:13px;line-height:1.25;margin-top:4px}.cif img{display:none}.cab .g1{width:100%}.pasos button{flex-direction:column;gap:4px;padding:8px 4px;justify-content:center}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <header><a href="/panel">YoSíAhorro</a><nav><a href="/panel">Solicitudes</a><a href="/panel/clientes">Clientes</a><a href="/panel/avisos">Avisos</a><a href="/panel/estudio" aria-current="page">Estudios</a><a href="/panel/facturas">Facturas</a><a href="/panel/analisis">Análisis</a></nav></header>
 <main>
-<form id="f" novalidate autocomplete="off">
-<h1>Estudio personalizado</h1><p class="intro">Copia la factura de tu cliente y elige una oferta. Usa una factura posterior al 1 de junio de 2026, porque las de esa primavera llevaban impuestos rebajados. Al descargar o compartir un estudio se guarda una copia en tu panel, que se borra sola a los 7 días. Cuando sepas si el cliente contrata, <a href="/panel/analisis/marcar">márcalo aquí</a>.</p>
-<details id="hechas"><summary id="thechas">Comparativas guardadas</summary><ul id="lhechas"></ul><p class="s" id="ehechas" role="status"></p></details>
-<div class="seg"><label><input type="radio" name="s" value="hogar" checked><span>Hogar</span></label><label><input type="radio" name="s" value="negocio"><span>Negocio</span></label></div>
-<div class="seg" style="margin-top:10px"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
+<section id="portada">
+<div class="cab"><h1>Estudios</h1><button type="button" class="g1" id="nuevo">+ Nuevo estudio</button></div>
+<div class="cif" id="cif" hidden><div><b id="n1">0</b><span>estudios guardados</span></div><div><b id="n2">0 €</b><span>ahorro medio al año</span></div><div><b id="n4">0</b><span>enviados a firma</span></div><div><b id="n3">0</b><span>clientes contratados</span></div><img src="/cerdito.svg" alt=""></div>
+<div id="medias" hidden><span id="tmedias"></span><button type="button" id="sigue">Seguir con él</button></div>
+<div class="tabs" id="tabs"><button type="button" data-tab="lista" aria-pressed="true">Guardados</button><button type="button" data-tab="eq" aria-pressed="false" id="teq">Cómo voy</button></div>
+<div id="lis"><form id="fil" role="search"><label class="q">Buscar<input type="search" id="fq" maxlength="100" placeholder="Cliente o compañía"></label>
+<label>Energía<select id="fk"><option value="">Luz y gas</option><option value="luz">Luz</option><option value="gas">Gas</option></select></label><label>Para<select id="fs"><option value="">Todos</option><option value="hogar">Hogar</option><option value="negocio">Negocio</option></select></label>
+<label>En qué acabó<select id="fr"><option value="">Todos</option><option value="pendiente">Sin marcar</option><option value="firma">Enviado a firma</option><option value="contratado">Contratado</option><option value="perdido">Perdido</option><option value="excluido">No cuenta</option></select></label><label id="lde" hidden>De quién<select id="fde"></select></label>
+<label>Orden<select id="forden"><option value="">Los más nuevos</option><option value="ahorro">Más ahorro</option><option value="borra">Se borran antes</option><option value="nombre">Por nombre</option></select></label></form>
+<p id="cuantos" role="status"></p><ul id="tarj"></ul><div class="nada" id="nada" hidden><img src="/cerdito.svg" alt=""><b id="nad1"></b><span id="nad2"></span></div><p id="masw" hidden><button type="button" id="mas">Ver más</button></p>
+<p class="s" style="margin-top:28px">Cada estudio que descargas o compartes se guarda aquí 7 días y después se borra solo.</p></div>
+<div id="eq" hidden><div class="cab"><h2 style="margin:0" id="eqt"></h2><label>Periodo<select id="edias"><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="365">Último año</option></select></label></div><div class="rk" id="rk"></div><p class="s" style="margin-top:14px" id="eqn"></p></div>
+</section>
+<div id="editor" hidden><form id="f" novalidate autocomplete="off">
+<button type="button" class="lk volver" id="volver">‹ Todos los estudios</button><h1 id="tit">Nuevo estudio</h1>
+<div class="pasos"><button type="button" data-paso="1"><span>1</span>Cliente</button><button type="button" data-paso="2"><span>2</span>Factura</button><button type="button" data-paso="3"><span>3</span>Oferta</button></div>
+<p id="deson" hidden></p>
+<section class="paso" id="paso1"><h2>¿Para quién es?</h2><div id="eleg"><div class="seg"><label><input type="radio" name="s" value="hogar" checked><span>Hogar</span></label><label><input type="radio" name="s" value="negocio"><span>Negocio</span></label></div>
+<div class="seg"><label><input type="radio" name="k" value="luz" checked><span>Luz</span></label><label><input type="radio" name="k" value="gas"><span>Gas</span></label></div>
 
-<h2>Cliente y factura</h2>
-<div class="g"><label class="w"><span id="tn">Nombre del cliente</span><input id="nombre" maxlength="60"></label>
-<label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, más de 15 kW</option><option value="2">2.0TD, hasta 15 kW</option><option value="6">6.1TD, alta tensión</option></select></label>
+</div>
+<div class="g" style="margin-top:22px"><label class="w"><span id="tn">Nombre del cliente</span><input id="nombre" maxlength="60"></label>
+<label class="w negl" hidden>Peaje<select id="peaje"><option value="3">3.0TD, más de 15 kW</option><option value="2">2.0TD, hasta 15 kW</option><option value="6">6.1TD, alta tensión</option></select></label></div>
+<p style="margin-top:20px"><button type="button" class="lk" id="ej">Rellenar con un ejemplo</button></p></section>
+
+<section class="paso" id="paso2" hidden><h2>Su factura</h2><p class="s" style="margin:-6px 0 16px">Usa una factura posterior al 1 de junio de 2026: las de esa primavera llevaban impuestos rebajados.</p><div class="g">
 <p class="w tres" hidden><b>Potencia contratada (kW)</b><br><span class="s">Si es la misma en todos los periodos, rellena solo P1.</span></p>
 <label class="t tres" hidden>P1<input id="kw1" inputmode="decimal"></label><label class="t tres" hidden>P2<input id="kw2" inputmode="decimal"></label><label class="t tres" hidden>P3<input id="kw3" inputmode="decimal"></label><label class="t tres" hidden>P4<input id="kw4" inputmode="decimal"></label><label class="t tres" hidden>P5<input id="kw5" inputmode="decimal"></label><label class="t tres" hidden>P6<input id="kw6" inputmode="decimal"></label>
 <p class="w tres" hidden><b>Consumo (kWh)</b><br><span class="s">Deja vacíos los periodos que no salen en la factura.</span></p>
@@ -57,8 +87,9 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <label class="ck w negg" hidden><input type="checkbox" id="pro"> Tiene el impuesto de hidrocarburos reducido por uso profesional</label></div>
 <details><summary>Comparar también por conceptos (opcional)</summary><p class="s" style="margin-bottom:12px">Son los importes sin impuestos que vienen en la factura. Si los pones, la cuenta enseña lo que paga hoy al lado de lo que pagaría.</p>
 <div class="g"><label><span id="tip">Importe de potencia (€)</span><input id="ipot" inputmode="decimal"></label><label>Importe de energía (€)<input id="icon" inputmode="decimal"></label></div></details>
+</section>
 
-<h2>Oferta</h2><fieldset class="of" id="ofertas"><legend hidden>Oferta</legend></fieldset><p class="s" id="sinexcel" style="margin-top:10px" role="status" hidden></p>
+<section class="paso" id="paso3" hidden><h2>¿Qué oferta le va mejor?</h2><fieldset class="of" id="ofertas"><legend hidden>Oferta</legend></fieldset><p class="s" id="sinexcel" style="margin-top:10px" role="status" hidden></p>
 <div class="logo" id="blogo" hidden><p id="tlogo"></p><label class="lb"><span id="lsube">Subir logotipo</span><input type="file" id="logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label><button type="button" id="lquita" hidden>Quitar</button></div>
 <details id="ajuste"><summary>Ajustar precios y condiciones</summary><div class="g">
 <label>Compañía<input id="compania" maxlength="40"></label><label>Tarifa<input id="tarifa" maxlength="50"></label>
@@ -72,11 +103,9 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <label>Meses de precio fijo <span class="s">(0 si es variable)</span><input id="duracion" inputmode="numeric"></label><label>Permanencia (meses)<input id="permanencia" inputmode="numeric"></label>
 <label class="w">Tipo de factura<select id="factura"><option>Electrónica o papel</option><option>Electrónica</option><option>Papel</option></select></label></div>
 <p style="margin-top:16px"><button type="button" id="guarda">Guardar esta oferta</button> <button type="button" id="borra" hidden>Borrar oferta guardada</button></p><p class="s" id="tguarda" role="status" style="margin-top:8px">Se guardan la compañía, los precios y las condiciones, para usarla con otros clientes.</p></details>
-
-<h2>Tu firma en el estudio</h2>
-<div class="g"><label>Tu nombre<input id="gestor" maxlength="40"></label><label>Tu teléfono<input id="telefono" inputmode="tel" maxlength="20"></label>
-<label class="w">Nota para este cliente <span class="s">(opcional)</span><textarea id="nota" rows="2" maxlength="140"></textarea></label></div><p class="s" style="margin-top:8px">Tu nombre y tu teléfono se recuerdan en este navegador.</p>
-<p style="margin-top:26px"><button type="button" id="ej">Rellenar con un ejemplo</button> <button type="button" id="otro">Vaciar</button></p>
+<details id="firma"><summary>Tu firma y nota para el cliente</summary><div class="g"><label>Tu nombre<input id="gestor" maxlength="40"></label><label>Tu teléfono<input id="telefono" inputmode="tel" maxlength="20"></label>
+<label class="w">Nota para este cliente <span class="s">(opcional)</span><textarea id="nota" rows="2" maxlength="140"></textarea></label></div><p class="s" style="margin-top:8px">Tu nombre y tu teléfono se guardan en tu panel, para todos tus estudios.</p></details></section>
+<p class="err" id="ep" role="alert" hidden></p><div class="pie2"><button type="button" id="atras">Atrás</button><button type="button" class="p" id="sig">Siguiente</button></div>
 </form>
 
 <section class="ver" aria-label="Vista previa"><div class="barra"><div class="seg"><label><input type="radio" name="v" value="pdf" checked><span>PDF</span></label><label><input type="radio" name="v" value="img"><span>Para el móvil</span></label></div>
@@ -84,4 +113,5 @@ button,.lb{font:700 16px Figtree,sans-serif;min-height:48px;padding:9px 18px;bor
 <p class="err" id="e" role="alert" hidden></p>
 <div id="hoja"><div id="vacio"><img src="/cerdito.svg" alt=""><b id="v1">Aquí verás el estudio</b><span id="v2">Rellena el nombre y la factura de tu cliente.</span></div></div>
 <p class="s" id="nota-est" hidden></p><p class="s" id="copia" role="status" style="margin-top:12px"></p></section>
+<div id="tira" hidden><span><b id="tira1"></b> menos al año</span><button type="button" id="tira2">Ver el estudio</button></div></div>
 </main><script type="module" src="/panel/estudio.js"></script></body></html>

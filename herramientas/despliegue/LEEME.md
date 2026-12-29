@@ -40,6 +40,10 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 `servidor/informe.js` lo envía a `INFORME_PARA` a las 08:00 de Madrid, una vez al día, con dos tareas programadas: `0 6,7 * * *` y la de cada hora, que reintenta hasta mediodía. Las cifras salen de las mismas cuentas que `/panel/analisis`. Las tareas pendientes están en la tabla `ajustes`, clave `tareas`: `{ "actualizada": "AAAA-MM-DD", "pablo": [{ "t": "texto", "antes": "AAAA-MM-DD" }], "claude": [], "guardado": [] }`, con `antes` opcional. Para recibir uno de muestra, poner la clave `informe:ahora` en `ajustes`: sale en la siguiente tarea de cada hora.
 
+## Ofertas de ejemplo
+
+`web/ejemplos.json` rellena la oferta del mes y las destacadas cuando no hay ninguna de verdad. Salen con la etiqueta "Ejemplo", no se comparan ni se contratan, y no llegan al servidor. No están en el repositorio. Para quitarlas todas, borrar `ejemplos.json`, `oferta-ejemplo.mp4` y `oferta-ejemplo.jpg` de la carpeta web y publicar. Hay que hacerlo antes de abrir la web.
+
 ## Envío automático al CRM
 
 `servidor/crm.js`. Encendido en modo ensayo desde el 28-12-2026. Con `CRM` vacío se apaga; `simulado` ensaya sin salir de aquí y `api` envía. La clave es el secreto `CRM_CLAVE`. La dirección y las equivalencias entre las tarifas de la web y las del CRM están en D1, tabla `ajustes`, clave `crm`, con copia en `privado/crm/`. No van en el repositorio.
@@ -53,10 +57,39 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 ## Facturas (/panel/facturas)
 
-`servidor/facturas.js` y `web/panel/factura*.js`. Migraciones 0007 y 0008. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
+`servidor/facturas.js` y `web/panel/factura*.js`. Migraciones 0007, 0008 y 0009. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
 
 - Al emitir se da el número siguiente y se guardan los datos y el PDF. Cada año empieza en el 1: `2027-001`. Las de 2026 van sin año y siguen desde `inicial`, en `factura:emisor`.
 - Histórico y botón "Editar": si la factura no se ha enviado, se corrige la misma y la versión anterior queda en `facturas_versiones` (migración 0008). Si ya se envió, sale una rectificativa (serie R), con los importes corregidos y la diferencia. La base de datos impide borrar facturas o cambiarlas sin guardar la anterior. No emitir pruebas en la base real: usar `npm run probar`.
+- Botón "Enviar": manda el PDF por Brevo desde facturacion@yosiahorro.com, con copia a esa dirección, y lo apunta en `facturas_envios` (migración 0009). Lo pulsa siempre una persona, así que no depende de `MODO` ni de `ENVIO_CLIENTES`; sí de `BREVO_LISTO` y `BREVO_CLAVE`. Una factura enviada ya no se cambia: "Editar" saca la rectificativa. Un envío "dudosa" es que Brevo no contestó: mirar si llegó la copia. No probar con correos de clientes.
 - Las cuentas y el dibujo están en `web/panel/factura.js`, que usan la vista previa y el servidor. `factura-piezas.js` lleva los anchos de la letra y el logotipo en trazos.
 - Las facturas no se borran solas: hay que conservarlas.
 - Válido hasta el 5-10-2028. Desde el 6-10-2028 un programa de facturación tiene que cumplir el reglamento VERI*FACTU (RDL 43/2026) y las facturas entre empresas y autónomos tienen que ser electrónicas (RD 238/2026).
+
+## Equipo: canales y comerciales (/panel/equipo)
+
+`servidor/equipo.js`, tabla `miembros` (migración 0010). Cada uno depende de otro (`padre`) sin límite de niveles. Quien lleva la web es la variable `JEFE`: si falta al publicar, nadie entra en el panel. `canal` en `solicitudes`, `clientes`, `comparativas` y `resultados` dice de quién es cada cosa; vacío, de quien lleva la web.
+
+- Todo lo que se lee o se cambia en el panel pasa por `suyo(y, columna)`: cada uno ve lo suyo y lo de quien depende de él. Una consulta nueva en el panel tiene que llevarlo. `servidor/equipo.test.js` lo comprueba.
+- Facturas, Análisis, borrar, los logotipos y los botones del CRM son solo de quien lleva la web.
+- Un canal pide a alguien nuevo y queda en `pedido` hasta que se aprueba. En `pausa` no entra, ni su gente.
+- Para que una persona entre hacen falta las dos cosas: estar en el equipo y tener su correo en la política de Cloudflare Access.
+- El menú de todas las páginas del panel lo pone `conMenu()`.
+- En modo prueba, el aviso de que han pasado una solicitud llega a `AVISO_PARA`, no al comercial.
+
+## Inicio, listas y portada de Estudios
+
+- `/panel` es la portada con lo pendiente (`servidor/inicio.js`). Las solicitudes están en `/panel/solicitudes`; cada una sigue en `/panel/<id>`.
+- `servidor/lista.js`: buscador, filtros y páginas de Solicitudes, Clientes y Estudios. Se busca en la columna `busca` (migración 0011), que la base de datos calcula al leer. Aplicar la migración ANTES de publicar: sin ella no se abren las listas. Solo añade columnas y un índice, así que la versión anterior del servidor funciona con ella puesta.
+- El filtro «De quién» (`filtroDe`) va siempre además de `suyo()`, nunca en su lugar.
+- Estudios: `/panel/comparativas` devuelve 24 tarjetas por página, sin la factura; `/panel/comparativas/<id>`, el estudio entero. Las cifras por persona salen de `resultados` (`/panel/rendimiento`), que no lleva nombres de clientes y dura 25 meses.
+- Duplicar pone un código en `campos.suministro`: así el segundo suministro cuenta como otro cliente en el análisis y no como una corrección del primero.
+- La firma de cada uno está en `ajustes`, clave `firma:<miembro>` (`firma:` la de quien lleva la web).
+- Si dos personas tocan lo mismo a la vez: marcar dice siempre el estado final, y pasar una solicitud o guardar una ficha de cliente se para con un aviso si otra persona la ha cambiado antes.
+
+## Clientes, firmas y listas del panel
+
+- **Clientes** (`listaClientes` en `servidor/clientes.js`) solo enseña a quien tiene un resultado `firma` (enviado a firma) o `contratado`, venga de la tabla `clientes`, de una solicitud o de un estudio. Cada persona sale una vez: la ficha manda sobre su solicitud y la solicitud sobre el estudio hecho desde ella (`campos.solicitud`). No se borra a nadie ni se guarda nada más tiempo: cuando se borran los datos de un estudio (7 días) o de una solicitud (`DIAS`), deja de salir.
+- **Avisos > Apuntados** (`/panel/avisos/personas`) son todos los que marcaron la casilla, también quien solo preguntó. A todos se les sigue buscando ahorro.
+- `firma` es un valor más de `resultados.resultado`, sin migración. No cuenta como contrato. Al marcar un estudio se marca también su solicitud. Una versión anterior del servidor lo enseñaría sin nombre: antes de volver atrás, pasar los `firma` a `pendiente`.
+- Las piezas comunes de las páginas (tira de cifras, etiquetas, filas) están en `servidor/pagina.js`. Pruebas: `servidor/clientes.test.js`.

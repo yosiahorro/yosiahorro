@@ -60,7 +60,7 @@ ${extra.map(x => p(esc(x))).join("")}<p style="margin:0 0 18px"><a href="${esc(v
 async function brevo(env, metodo, ruta, cuerpo) {
   const r = await fetch(`https://api.brevo.com/v3/${ruta}`, { method: metodo, headers: { "api-key": env.BREVO_CLAVE, accept: "application/json", ...(cuerpo && { "content-type": "application/json" }) }, body: cuerpo && JSON.stringify(cuerpo) });
   // "espera": el fallo es de la cuenta o del servicio, no de este cliente
-  if (!r.ok) throw Object.assign(new Error(`Brevo ${r.status}`), { espera: [401, 402, 403, 429].includes(r.status) || r.status >= 500 });
+  if (!r.ok) throw Object.assign(new Error(`Brevo ${r.status}`), { estado: r.status, espera: [401, 402, 403, 429].includes(r.status) || r.status >= 500 });
   return r.status === 204 ? null : r.json();
 }
 
@@ -79,6 +79,16 @@ export async function enviaInterno(env, para, m) {
   const de = { email: env.AVISO_DESDE, name: "YoSíAhorro" };
   if (brevoListo(env)) try { return void await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], subject: m.asunto, htmlContent: m.html, textContent: m.texto }); } catch (e) { console.error("correo interno por Brevo", e.message); }
   await env.CORREO.send({ from: de, to: env.AVISO_PARA, subject: m.asunto, text: m.texto, html: m.html });
+}
+
+// Una factura con su PDF. La manda el titular a mano desde el panel, así que no depende de MODO ni de ENVIO_CLIENTES.
+// Se envía copia al propio remitente para que quede en su buzón. Un error sin "estado", o de 500 en adelante, deja la duda de si salió.
+export const FACTURACION = "facturacion@yosiahorro.com";
+export const puedeFacturar = brevoListo;
+export async function enviaFactura(env, { nombre, para, asunto, texto, pdf, archivo }) {
+  const de = { email: FACTURACION, name: nombre };
+  await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], ...para.toLowerCase() !== FACTURACION && { bcc: [{ email: FACTURACION }] }, replyTo: de, subject: asunto, textContent: texto,
+    htmlContent: `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"></head><body style="margin:0;padding:20px;color:#052a1b;font:16px/1.5 Helvetica,Arial,sans-serif">${esc(texto).replace(/\n/g, "<br>")}</body></html>`, attachment: [{ content: pdf, name: archivo }] });
 }
 
 // Quien se da de baja con el botón de su correo queda apuntado en Brevo, no aquí. Se recoge una vez al día.

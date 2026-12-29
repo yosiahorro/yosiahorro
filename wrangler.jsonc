@@ -21,6 +21,8 @@
     "AVISO_PARA": "ayuda.yosiahorro@gmail.com",
     "AVISO_DESDE": "avisos@yosiahorro.com",
     // Informe de cada mañana. Vacío: no se envía
+    // Quien lleva la web y lo ve todo en el panel. El resto del equipo está en la tabla miembros. Vacío: nadie entra
+    "JEFE": "ayuda.yosiahorro@gmail.com",
     "INFORME_PARA": "administracion@yosiahorro.com",
     "WEB": "https://yosiahorro.com",
     // Días que se guardan las solicitudes antes de borrarse solas

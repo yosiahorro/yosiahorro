@@ -11,7 +11,7 @@ h1,h2{font-family:Gabarito,sans-serif;line-height:1.1;margin:0}h1{font-size:38px
 main{max-width:1280px;margin:auto;padding:30px max(3vw,16px) 70px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}
 main>.w{grid-column:1/-1}.c{background:#fff;border-radius:20px;padding:24px}
 .cab{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
-.g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:end}.g>.w{grid-column:1/-1}
+.g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:end}.g>.w{grid-column:1/-1}.g.bus{grid-template-columns:2fr 1fr 1fr;margin-top:16px}@media(max-width:620px){.g.bus{grid-template-columns:1fr 1fr}.g.bus>:first-child{grid-column:1/-1}}
 label{display:block;font-weight:600;font-size:15px}
 input,select,textarea{display:block;width:100%;min-height:50px;font:inherit;font-weight:400;color:inherit;background:#fff;border:1.5px solid #789186;border-radius:12px;padding:10px 13px;margin-top:5px}textarea{resize:vertical}
 [aria-invalid=true]{border-color:#b3261e}.err{color:#b3261e;font-weight:600;margin-top:14px}.ok{color:#087a45;font-weight:600;margin-top:14px}
@@ -31,6 +31,7 @@ details{margin-top:22px;border:1.5px solid #cfe0d7;border-radius:12px;padding:0 
 .cu{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin:22px 0 0;font-variant-numeric:tabular-nums}.cu dt,.cu dd{margin:0}.cu dd{text-align:right}
 .total{display:flex;justify-content:space-between;align-items:baseline;gap:14px;background:#06402a;color:#fff;border-radius:16px;padding:14px 20px;margin-top:14px;font:700 20px Gabarito,sans-serif}.total b{font-size:34px;line-height:1.1;color:#1fe082;font-variant-numeric:tabular-nums}
 #emitir{flex:1 1 100%;min-height:58px;font-size:19px}.conf{border:2px solid #06402a;border-radius:16px;padding:18px;margin-top:18px}
+#fenvio{flex:1 1 100%;margin:6px 0 8px}#fenvio h3{font:700 20px/1.2 Gabarito,sans-serif;margin:0 0 6px}#fenvio .g{margin-top:14px}.lista small.env{color:#087a45;font-weight:600}.lista small.duda{color:#b3261e;font-weight:600}
 .op{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:14px}.op button{text-align:left;padding:14px 16px;font-weight:400;font-size:15px;line-height:1.4}.op b{display:block;font-size:18px}.lista a.vieja{color:#087a45;font-weight:600}.ver{align-self:stretch}#hoja{position:sticky;top:18px;display:grid;gap:16px}#hoja svg{display:block;width:100%;height:auto;background:#fff;border-radius:6px;box-shadow:0 10px 34px #052a1b26}
 @media(max-width:940px){main{grid-template-columns:minmax(0,1fr)}#hoja{position:static}}@media(max-width:480px){.c{padding:20px 16px}h1{font-size:32px}.nueva{grid-template-columns:minmax(0,1fr) 112px;padding:14px}}
 </style></head><body>
@@ -48,9 +49,9 @@ details{margin-top:22px;border:1.5px solid #cfe0d7;border-radius:12px;padding:0 
 
 <section class="c"><div class="cab"><h2>Mis clientes</h2><button type="button" class="peq v" id="cnuevo" aria-expanded="false" aria-controls="fc">+ Añadir cliente</button></div>
 <form id="fc" class="g panel" novalidate autocomplete="off" hidden>
-<label class="w">Nombre o razón social<input id="c_nombre" maxlength="120"></label><label class="w">NIF o CIF<input id="c_nif" maxlength="12"></label><label class="w">Dirección<textarea id="c_direccion" rows="2" maxlength="240"></textarea></label>
+<label class="w">Nombre o razón social<input id="c_nombre" maxlength="120"></label><label class="w">NIF o CIF<input id="c_nif" maxlength="12"></label><label class="w">Correo para enviarle las facturas <span class="s">(opcional)</span><input id="c_correo" type="email" maxlength="200"></label><label class="w">Dirección<textarea id="c_direccion" rows="2" maxlength="240"></textarea></label>
 <button class="p">Guardar cliente</button><button type="button" id="ccancela">Cancelar</button></form><p id="mc" role="status"></p>
-<ul class="lista" id="lc"></ul></section>
+<label id="bc" style="margin-top:14px" hidden>Buscar cliente<input type="search" id="qc" maxlength="100"></label><ul class="lista" id="lc"></ul><button type="button" class="peq" id="masc" hidden>Ver más</button></section>
 
 <form class="c" id="f" novalidate autocomplete="off">
 <h2 id="tit">Factura nueva</h2>
@@ -70,11 +71,14 @@ details{margin-top:22px;border:1.5px solid #cfe0d7;border-radius:12px;padding:0 
 <div class="acc" id="botones"><button type="button" class="p" id="emitir">Emitir factura</button><button type="button" class="peq" id="borrador">Guardar borrador</button><button type="button" class="peq" id="vaciar">Empezar de cero</button></div>
 <div class="conf" id="conf" hidden><p id="tconf"></p><div class="acc"><button type="button" class="p" id="si">Sí, emitir</button><button type="button" class="no">Volver</button></div></div>
 <div class="conf" id="cambio" hidden><p><b id="tcambio"></b></p><label style="margin-top:14px">Qué has corregido<input id="motivo" maxlength="240"></label>
-<div class="op"><button type="button" id="mismo"><b>No, todavía no</b><span id="tmismo"></span></button><button type="button" id="otra"><b>Sí, ya la tiene</b><span id="totra"></span></button></div><div class="acc"><button type="button" class="peq no">Volver</button></div></div>
+<div class="op" id="opciones"><button type="button" id="mismo"><b>No, todavía no</b><span id="tmismo"></span></button><button type="button" id="otra"><b>Sí, ya la tiene</b><span id="totra"></span></button></div><div class="acc"><button type="button" class="p" id="rectif" hidden></button><button type="button" class="peq no">Volver</button></div></div>
 </form>
 
 <section class="ver" aria-label="Vista previa"><div id="hoja"></div></section>
 
 <section class="c w" id="sb" hidden><h2>Borradores</h2><ul class="lista" id="lb"></ul></section>
-<section class="c w"><h2>Histórico de facturas</h2><ul class="lista" id="lf"></ul><p class="s" id="nf">Todavía no hay ninguna.</p></section>
+<section class="c w"><div class="cab"><h2>Histórico de facturas</h2><p class="s" id="rf"></p></div><div class="g bus" id="bf" hidden><label>Buscar<input type="search" id="qf" maxlength="100" placeholder="Número, cliente, CUPS o importe"></label><label>Año<select id="af"></select></label><label>Mostrar<select id="ef"><option value="">Todas</option><option value="sin">Sin enviar</option><option value="env">Enviadas</option></select></label></div><ul class="lista" id="lf"></ul><p class="s" id="nf"></p><button type="button" class="peq" id="masf" hidden>Ver más</button><p id="mh" role="status"></p>
+<form class="conf" id="fenvio" novalidate autocomplete="off" hidden><h3 id="tenvio"></h3><p class="s" id="denvio"></p>
+<div class="g"><label class="w">Para<input id="v_para" type="email" maxlength="200" autocapitalize="off"></label><label class="w">Asunto<input id="v_asunto" maxlength="200"></label><label class="w">Texto<textarea id="v_texto" rows="7" maxlength="5000"></textarea></label></div>
+<p id="mv" role="alert"></p><div class="acc"><button class="p" id="venviar">Enviar ahora</button><button type="button" id="vcancela">Cancelar</button></div></form></section>
 </main><script type="module" src="/panel/facturas.js"></script></body></html>

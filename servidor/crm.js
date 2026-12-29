@@ -181,11 +181,11 @@ export const envioDe = (env, id) => env.DB.prepare("SELECT * FROM envios WHERE s
 const TEXTO = { pendiente: "Esperando al CRM", enviando: "Enviando al CRM", enviado: "Enviado al CRM", rechazado: "Rechazado por el CRM", revisar: "Revisar envío al CRM" };
 export const textoEnvio = e => e.situacion ? `CRM: ${e.situacion}` : TEXTO[e.estado];
 
-export function panelEnvio(e) {
+export function panelEnvio(e, botones = true) {
   if (!e) return "";
   const b = (accion, texto, c = "") => `<form method="post" action="/panel/${esc(e.solicitud)}/${accion}"><button class="${c}">${texto}</button></form>`;
   const mal = e.estado === "rechazado" || e.estado === "revisar";
-  return `<h2>Envío al CRM</h2><p${mal || e.accion ? ' class="av"' : ""}><b>${TEXTO[e.estado]}.</b> ${esc(e.motivo)}${e.accion ? " El CRM pide corregir algo." : ""}</p><dl>${e.situacion ? `<dt>Cómo va</dt><dd>${esc(e.situacion)}</dd>` : ""}<dt>Identificador</dt><dd>${esc(e.solicitud)}</dd><dt>Último envío</dt><dd>${fecha(e.tocado)}</dd><dt>Intentos</dt><dd>${e.intentos}</dd></dl>${mal ? b("crm-repetir", "Enviar otra vez") + b("crm-dentro", "Ya lo he metido yo", "g") : ""}`;
+  return `<h2>Envío al CRM</h2><p${mal || e.accion ? ' class="av"' : ""}><b>${TEXTO[e.estado]}.</b> ${esc(e.motivo)}${e.accion ? " El CRM pide corregir algo." : ""}</p><dl>${e.situacion ? `<dt>Cómo va</dt><dd>${esc(e.situacion)}</dd>` : ""}<dt>Identificador</dt><dd>${esc(e.solicitud)}</dd><dt>Último envío</dt><dd>${fecha(e.tocado)}</dd><dt>Intentos</dt><dd>${e.intentos}</dd></dl>${mal && botones ? b("crm-repetir", "Enviar otra vez") + b("crm-dentro", "Ya lo he metido yo", "g") : ""}`;
 }
 
 export async function accionEnvio(env, id, accion) {
