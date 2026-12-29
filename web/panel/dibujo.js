@@ -1,14 +1,14 @@
 // Dibuja el estudio: una página A4 para el PDF y una imagen vertical para el móvil. Las dos salen de los mismos datos.
-const VIVO = "#1fe082", TINTA = "#052a1b", HONDO = "#06402a", SUAVE = "#4a6458", CLARO = "#e3fbee", RAYA = "#cfe0d7", SOL = "#ffe27a", CORAL = "#ff8f7d", TEXTO = "#087a45";
+export const VIVO = "#1fe082", TINTA = "#052a1b", HONDO = "#06402a", SUAVE = "#4a6458", CLARO = "#e3fbee", RAYA = "#cfe0d7", SOL = "#ffe27a", CORAL = "#ff8f7d", TEXTO = "#087a45";
 export const nf = (n, d = 2) => n.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: "always" });
 export const eur = n => `${nf(n)}\u00a0€`;
 export const ent = n => nf(Math.round(n), 0);
-const G = "Gabarito,Figtree,sans-serif", F = "Figtree,sans-serif";
+export const G = "Gabarito,Figtree,sans-serif", F = "Figtree,sans-serif";
 
 export function medios() { return Promise.all([document.fonts.load(`700 40px Gabarito`), ...[400, 500, 600, 700].map(w => document.fonts.load(`${w} 20px Figtree`))]); }
 export function imagen(src) { return new Promise((si, no) => { const i = new Image(); i.onload = () => si(i); i.onerror = () => no(new Error("imagen")); i.src = src; }); }
 
-function pincel(ancho, alto, escala) {
+export function pincel(ancho, alto, escala) {
   const c = document.createElement("canvas"); c.width = ancho * escala; c.height = alto * escala;
   const g = c.getContext("2d"); g.scale(escala, escala);
   const letra = (z, w, f) => { g.font = `${w} ${z}px ${f}`; };
@@ -37,16 +37,17 @@ function pincel(ancho, alto, escala) {
   return { c, g, t, p, cifra, caja, tique, encaja };
 }
 // Ficha con el logotipo. Los logotipos blancos van sobre fondo oscuro.
-function ficha(P, l, x, y, w, h, r) {
+export function ficha(P, l, x, y, w, h, r) {
   P.caja(x, y, w, h, r, l.claro ? TINTA : "#fff"); P.encaja(l.im, x + w * .1, y + h * .17, w * .8, h * .66);
 }
 // Con precio variable no se puede prometer un ahorro: se dice que es el de los precios de hoy
-const titular = d => d.variable ? `Ahorro anual a precios de ${d.variable.de}` : "Tu ahorro al año", cadaMes = d => d.variable ? `menos, a precios de ${d.variable.de}` : "menos en tu factura";
-const condiciones = d => [["Permanencia", d.o.permanencia ? `${nf(d.o.permanencia, 0)} meses` : "Ninguna", d.o.permanencia ? "" : "Te vas cuando quieras"], ["Tipo de factura", d.o.factura, ""], ...d.variable ? [["Tipo de precio", "Variable", d.variable.cada ? "Cambia cada mes" : "Puede subir o bajar"]] : [["Precio fijo", `${nf(d.o.duracion, 0)} meses`, "Mismo precio de la energía"]], ["Duración de la oferta", d.plazo.corto, `Hasta el ${d.plazo.fecha}`]];
+export const titular = d => d.variable ? `Ahorro anual a precios de ${d.variable.de}` : "Tu ahorro al año", cadaMes = d => d.variable ? `menos, a precios de ${d.variable.de}` : d.varios ? "menos entre todas" : "menos en tu factura";
+// Con varios suministros, las condiciones ya vienen resumidas
+const condiciones = d => d.condiciones ?? [["Permanencia", d.o.permanencia ? `${nf(d.o.permanencia, 0)} meses` : "Ninguna", d.o.permanencia ? "" : "Te vas cuando quieras"], ["Tipo de factura", d.o.factura, ""], ...d.variable ? [["Tipo de precio", "Variable", d.variable.cada ? "Cambia cada mes" : "Puede subir o bajar"]] : [["Precio fijo", `${nf(d.o.duracion, 0)} meses`, "Mismo precio de la energía"]], ["Duración de la oferta", d.plazo.corto, `Hasta el ${d.plazo.fecha}`]];
 
 // Piezas comunes de las hojas A4 (1240 × 1754, con márgenes de 76)
-const MA = 76, DA = 1240 - MA;
-function bloqueCondiciones({ g, t, caja }, d) {
+export const MA = 76, DA = 1240 - MA;
+export function bloqueCondiciones({ g, t, caja }, d) {
   const yc = 1330, hc = 150, cols = [218, 258, 266], total = DA - MA; let x = MA;
   caja(MA, yc, total, hc, 20, HONDO);
   condiciones(d).forEach(([n, v, s], i) => {
@@ -68,12 +69,12 @@ function bloqueUso({ g, t, p, caja }, d) {
   }
   if (d.nota) { const xn = d.reparto ? X : MA, an = DA - xn; t(`Nota de ${d.gestor || "YoSíAhorro"}`, xn, y, { z: 23, w: 700, max: an }); p(d.nota, xn, y + 34, an, { z: 22, lineas: 2, alto: 30 }); }
 }
-function pie(P, d, letra) {
+export function pie(P, d, letra, lineas = 3) {
   const { g, t, p } = P;
   g.fillStyle = CLARO; g.fillRect(0, 1646, 1240, 108);
   P.encaja(d.cerdito, MA, 1669, 60, 60);
   t(d.gestor ? `Preparado por ${d.gestor}` : "Preparado por YoSíAhorro", MA + 78, 1694, { z: 24, w: 700, max: 400 }); t(d.telefono || "yosiahorro.com", MA + 78, 1724, { z: 23, w: 600, c: TEXTO });
-  p(letra, 590, 1679, DA - 590, { z: 16.5, c: SUAVE, alto: 22, lineas: 3 });
+  p(letra, 590, lineas > 3 ? 1672 : 1679, DA - 590, { z: 16.5, c: SUAVE, alto: lineas > 3 ? 21 : 22, lineas });
 }
 
 export function pagina(d, escala = 2) {
@@ -135,26 +136,32 @@ function barras({ t, caja }, m, x, y, w) {
   t(m.n, x, y, { z: 25, w: 700, max: w }); t(m.u, x, y + 28, { z: 19, c: SUAVE, max: w });
   [[m.hoy, CORAL, "hoy"], [m.nueva, VIVO, "nueva"]].forEach(([v, c, n], i) => { const yy = y + 46 + i * 50; caja(x, yy, Math.max(6, b * v / k), 42, [0, 8, 8, 0], c); if (b * v / k > 90) t(n === "hoy" ? "Hoy" : "Nueva", x + 14, yy + 28, { z: 20, w: 600 }); t(precio(v, m.dec), x + w, yy + 30, { z: 25, w: 700, f: G, a: "right", max: 124 }); });
 }
-// Segunda hoja: de dónde sale cada importe y qué cambia con cada precio
+// Segunda hoja: de dónde sale cada importe y qué cambia con cada precio. Con varios suministros hay una por cada uno (d.para), con su nombre y su ahorro
 export function hojaCuentas(d, escala = 2) {
   const W = 1240, H = 1754, M = MA, D = DA, P = pincel(W, H, escala), { g, t, caja } = P, c = d.cuentas;
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = VIVO; g.fillRect(0, 0, W, 316);
-  P.encaja(d.marca, M, 50, 290, 60, true); t(d.nombre, D, 78, { z: 25, w: 700, a: "right", max: 620 }); t(d.hoy, D, 108, { z: 21, a: "right" });
+  P.encaja(d.marca, M, 50, 290, 60, true); t(d.para || d.nombre, D, 78, { z: 25, w: 700, a: "right", max: 620 }); t(d.para ? `${d.hoja}. ${d.hoy}` : d.hoy, D, 108, { z: 21, a: "right" });
+  if (d.para) {
+    const X = 792, A = D - X; t(d.nombre, M - 2, 200, { z: 66, w: 700, f: G, max: X - M - 36 }); P.p(d.que, M, 243, X - M - 36, { z: 24, alto: 32, lineas: 2 });
+    caja(X, 134, A, 152, 20, TINTA); t(d.variable ? `Ahorro a precios de ${d.variable.de}` : "Tu ahorro al año", X + 26, 172, { z: 23, w: 700, c: "#fff", max: A - 52 }); P.cifra(ent(d.anual), X + 24, 238, 74, A - 50, VIVO); t(`${eur(d.total - d.nuevo.tot)} menos en esta factura`, X + 26, 268, { z: 20, w: 600, c: "#fff", max: A - 52 });
+  } else {
   t("Las cuentas, a la vista", M - 2, 216, { z: 78, w: 700, f: G }); t(`Con ${d.o.compania} ${d.o.tarifa}, esta factura baja de ${eur(d.total)} a ${eur(d.nuevo.tot)}${d.iva}.`, M, 268, { z: 26, max: D - M });
+  }
 
   t("Lo que pagas hoy y lo que pagarías", M, 378, { z: 32, w: 700, f: G });
   const wm = (D - M - 72) / 3; c.media.forEach((m, i) => barras(P, m, M + i * (wm + 36), 424, wm));
   if (c.media.length === 1) P.p(c.explica, M + wm + 72, 462, D - M - wm - 72, { z: 25, alto: 36, lineas: 4 });
 
   t("Tu factura nueva, línea a línea", M, 636, { z: 32, w: 700, f: G });
-  const L = [...c.uso, ...c.resto], y0 = 688, h = Math.min(64, 676 / (L.length + 1)), xq = 640, xp = 900, z = h < 40 ? 21 : 23;
+  const L = [...c.uso, ...c.resto], y0 = 688, h = d.para ? Math.min(62, 610 / (L.length + .5)) : Math.min(64, 676 / (L.length + 1)), xq = 640, xp = 900, z = h < 40 ? 21 : 23;
   t("Tu consumo", xq, y0 - 12, { z: 20, w: 600, c: SUAVE, a: "right" }); t("Precio", xp, y0 - 12, { z: 20, w: 600, c: SUAVE, a: "right" }); t("Importe", D, y0 - 12, { z: 20, w: 600, c: SUAVE, a: "right" });
   L.forEach((l, i) => { const y = y0 + i * h, b = y + h * .5 + z * .35; g.fillStyle = i === c.uso.length ? "#789186" : RAYA; g.fillRect(M, y, D - M, 1.5); t(l.n, M, b, { z, w: 600, max: 330 }); if (l.p) { t(l.q, xq, b, { z, a: "right", max: 230 }); t(l.p, xp, b, { z, a: "right", max: 240 }); } else if (l.q) t(l.q, xp, b, { z, c: SUAVE, a: "right", max: 470 }); t(l.v, D, b, { z, w: 600, a: "right" }); });
   const yt = y0 + L.length * h; g.fillStyle = TINTA; g.fillRect(M, yt, D - M, 3); t("Total con impuestos", M, yt + 38, { z: 27, w: 700 }); t(eur(d.nuevo.tot), D, yt + 39, { z: 34, w: 700, f: G, c: TEXTO, a: "right" });
+  if (d.para) { t("Lo que pagas hoy", M, yt + 76, { z: 23, c: SUAVE }); t(eur(d.total), D, yt + 76, { z: 24, w: 600, c: SUAVE, a: "right" }); t("Ahorras en esta factura", M, yt + 112, { z: 25, w: 700 }); t(eur(d.total - d.nuevo.tot), D, yt + 113, { z: 30, w: 700, f: G, c: TEXTO, a: "right" }); }
 
   t("Qué mueve tu factura", M, 1466, { z: 32, w: 700, f: G });
   const ws = (D - M - 40) / 3; [...c.centimo.map(x => [x.t, `${ent(x.v)} €`, "menos al año", HONDO]), [c.peso.t, c.peso.v, c.peso.s, SOL]].forEach(([a, b, s, col], i) => { const x = M + i * (ws + 20), os = col === HONDO; caja(x, 1490, ws, 134, 18, col); t(a, x + 22, 1525, { z: 20, w: 600, c: os ? "#b9dccb" : TINTA, max: ws - 40 }); t(b, x + 22, 1575, { z: 44, w: 700, f: G, c: os ? VIVO : TINTA, max: ws - 40 }); t(s, x + 22, 1605, { z: 19, c: os ? "#fff" : TINTA, max: ws - 40 }); });
-  pie(P, d, c.letra);
+  pie(P, d, d.para ? d.letra : c.letra, d.para ? 4 : 3);
   return P.c;
 }
 
@@ -169,8 +176,8 @@ export function movil(d, escala = 1) {
   // Compañía, hoy y nueva
   caja(M, 1026, A, 386, 28, "#fff"); const xt = d.logo ? M + 400 : M + 34, at = D - 34 - xt;
   if (d.logo) { g.strokeStyle = RAYA; g.lineWidth = 2; g.beginPath(); g.roundRect(M + 34, 1060, 330, 150, 18); g.stroke(); ficha(P, d.logo, M + 35, 1061, 328, 148, 17); }
-  t("Tu nueva tarifa", xt, 1096, { z: 32, c: SUAVE }); t(d.o.compania, xt, d.logo ? 1148 : 1154, { z: d.logo ? 48 : 60, w: 700, f: G, max: at }); t(d.o.tarifa, xt, d.logo ? 1194 : 1202, { z: 34, w: 600, max: at });
-  const an = 550, b = (y, n, v, w, col) => { t(n, M + 34, y + 42, { z: 32, w: 600 }); caja(M + 206, y, an * w, 62, [0, 10, 10, 0], col); t(eur(v), D - 34, y + 44, { z: 36, w: 700, f: G, a: "right", max: 160 }); };
+  t(d.varios ? "Tu nueva compañía" : "Tu nueva tarifa", xt, 1096, { z: 32, c: SUAVE }); t(d.o.compania, xt, d.logo ? 1148 : 1154, { z: d.logo ? 48 : 60, w: 700, f: G, max: at }); t(d.o.tarifa, xt, d.logo ? 1194 : 1202, { z: 34, w: 600, max: at });
+  const an = 550, b = (y, n, v, w, col) => { t(n, M + 34, y + 42, { z: 32, w: 600 }); caja(M + 206, y, an * w, 62, [0, 10, 10, 0], col); t(d.varios ? `${ent(v)}\u00a0€` : eur(v), D - 34, y + 44, { z: 36, w: 700, f: G, a: "right", max: 160 }); };
   b(1244, "Hoy", d.total, 1, CORAL); b(1322, "Nueva", d.nuevo.tot, d.nuevo.tot / d.total, VIVO);
 
   // Condiciones, de dos en dos
@@ -184,13 +191,13 @@ export function movil(d, escala = 1) {
 // toBlob puede tardar varios segundos en Chrome si la página está ocupada; toDataURL es inmediato
 export const bytes = (lienzo, tipo, calidad) => Uint8Array.from(atob(lienzo.toDataURL(tipo, calidad).split(",")[1]), c => c.charCodeAt(0));
 
-// PDF con una hoja por dibujo y, si hay teléfono, un enlace para llamar en el pie de cada una
+// PDF con una hoja por dibujo (o por función que lo dibuja: así solo hay una en memoria) y, si hay teléfono, un enlace para llamar en el pie de cada una
 export function pdf(lienzos, titulo, telefono) {
   const e = new TextEncoder(), W = 595.28, H = 841.89, N = lienzos.length, tel = (telefono || "").replace(/[^\d+]/g, ""), uri = tel.length >= 9 ? `tel:${tel}` : "https://yosiahorro.com/", cont = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`;
   const hex = "FEFF" + titulo.split("").map(c => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
   // 1 catálogo, 2 hojas, 3 título, 4 enlace, 5 dibujar; después, una hoja y su imagen por cada dibujo
   const obj = [["<</Type/Catalog/Pages 2 0 R/Lang(es-ES)/ViewerPreferences<</DisplayDocTitle true>>>>"], [`<</Type/Pages/Kids[${lienzos.map((_, i) => `${6 + i * 2} 0 R`).join(" ")}]/Count ${N}>>`], [`<</Title<${hex}>>>`], [`<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[36 8 270 46]/A<</S/URI/URI(${uri})>>>>`], [`<</Length ${cont.length}>>stream\n${cont}\nendstream`],
-    ...lienzos.flatMap((l, i) => { const jpg = bytes(l, "image/jpeg", .92); return [[`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I ${7 + i * 2} 0 R>>>>/Contents 5 0 R/Annots[4 0 R]>>`], [`<</Type/XObject/Subtype/Image/Width ${l.width}/Height ${l.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`, jpg, "\nendstream"]]; })];
+    ...lienzos.flatMap((x, i) => { const hace = typeof x === "function", l = hace ? x(N > 12 ? 1.5 : 2) : x, jpg = bytes(l, "image/jpeg", N > 12 ? .85 : .92), { width, height } = l; if (hace) l.width = l.height = 0; return [[`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I ${7 + i * 2} 0 R>>>>/Contents 5 0 R/Annots[4 0 R]>>`], [`<</Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`, jpg, "\nendstream"]]; })];
   const ps = [], pos = []; let n = 0; const pon = x => { const b = typeof x === "string" ? e.encode(x) : x; ps.push(b); n += b.length; };
   pon("%PDF-1.4\n"); obj.forEach((o, i) => { pos.push(n); pon(`${i + 1} 0 obj\n`); o.forEach(pon); pon("\nendobj\n"); });
   const x = n; pon(`xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(v => `${String(v).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size ${obj.length + 1}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${x}\n%%EOF`);

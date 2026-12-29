@@ -76,7 +76,7 @@ test("enviar por correo", async t => {
   globalThis.fetch = async (u, o) => { manda.push({ u, ...JSON.parse(o.body) }); return responde(); }; t.after(() => globalThis.fetch = real);
   await pide(env, "emisor", "PUT", YO); const o = (await pide(env, "emitir", "POST", F())).j;
   const E = (mas = {}) => ({ envio: crypto.randomUUID(), id: o.id, para: "cliente@example.com", asunto: "Factura 010", texto: "Hola:\n\n<b>Aquí va</b>", ...mas }), manda1 = e => pide(env, "enviar", "POST", e), envios = async () => (await pide(env, "datos")).j.facturas.find(x => x.id === o.id).envios;
-  assert.equal((await manda1(E())).estado, 503); Object.assign(env, { BREVO_LISTO: "si", BREVO_CLAVE: "x" });
+  assert.equal((await manda1(E())).estado, 503); Object.assign(env, { BREVO_LISTO: "si", BREVO_CLAVE: "x", WEB: "https://x.es" });
   for (const m of [{ para: "" }, { para: "a@b" }, { para: "a@example.com, b@example.com" }, { asunto: " " }, { texto: "" }, { envio: "1" }]) assert.equal((await manda1(E(m))).estado, 400, JSON.stringify(m));
   assert.equal((await manda1(E({ id: crypto.randomUUID() }))).estado, 404); assert.equal(manda.length, 0);
   // Rechazado: no queda apuntado y se puede corregir la misma. Sin respuesta: queda la duda
@@ -88,7 +88,7 @@ test("enviar por correo", async t => {
   assert.equal((await pide(env, "corregir", "POST", F({ id: o.id, motivo: "x", lineas: [{ texto: "Uno", cups: "", importe: "60" }] }))).estado, 200);
   responde = () => Response.json({}, { status: 201 }); manda.length = 0; const e = E();
   assert.equal((await manda1(e)).estado, 200); assert.equal((await manda1(e)).estado, 200); assert.equal(manda.length, 1); // repetido: un solo correo
-  const c = manda[0]; assert.deepEqual([c.to, c.bcc, c.sender.name], [[{ email: "cliente@example.com" }], [{ email: c.sender.email }], YO.nombre]); assert.ok(c.htmlContent.includes("<br>&#60;b&#62;")); assert.equal(c.attachment[0].name, "Factura 010 Prueba S.L.pdf");
+  const c = manda[0]; assert.deepEqual([c.to, c.bcc, c.sender.name], [[{ email: "cliente@example.com" }], [{ email: c.sender.email }], YO.nombre]); assert.ok(c.htmlContent.includes("<br>&#60;b&#62;")); assert.ok(c.htmlContent.includes('src="https://x.es/logo-correo.png"') && c.htmlContent.includes('alt="YoSíAhorro"')); assert.equal(c.attachment[0].name, "Factura 010 Prueba S.L.pdf");
   assert.equal(Buffer.from(c.attachment[0].content, "base64").toString("latin1"), (await pide(env, `pdf/${o.id}`)).b);
   assert.equal((await envios()).at(-1).estado, "enviada");
   // Ya enviada: no se cambia ni se borra el envío, sale rectificativa y se envía esa

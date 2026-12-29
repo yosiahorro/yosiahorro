@@ -18,7 +18,7 @@ const FILAS = [["Visitas", "visitas"], ["Empiezan a rellenar su factura", "empie
 export async function datosInforme(env, hoy = hoyES()) {
   const modo = env.MODO === "real" ? "real" : "prueba", ayer = masDias(hoy, -1), tramos = [[ayer, ayer], [masDias(hoy, -7), ayer], [masDias(hoy, -14), masDias(hoy, -8)]];
   const c = await Promise.all(tramos.map(async ([desde, hasta]) => cifras(await lee(env, modo, { desde, hasta }))));
-  const marcados = env.DB.prepare("SELECT count(*) n FROM resultados WHERE resultado = 'contratado' AND (clase = 'estudio' OR modo = ?) AND cerrado BETWEEN ? AND ?");
+  const marcados = env.DB.prepare("SELECT coalesce(sum(contratos), 0) n FROM resultados WHERE resultado = 'contratado' AND doble = 0 AND (clase = 'estudio' OR modo = ?) AND cerrado BETWEEN ? AND ?");
   const r = await env.DB.batch([...tramos.map(t => marcados.bind(modo, ...t)),
     env.DB.prepare("SELECT count(*) n FROM solicitudes WHERE estado = 'nueva'"),
     env.DB.prepare("SELECT count(DISTINCT grupo) n FROM resultados WHERE resultado = 'pendiente' AND (clase = 'estudio' OR modo = ?)").bind(modo),

@@ -1,10 +1,11 @@
 // Estudio personalizado, solo en el panel. El cálculo y el PDF se hacen en el navegador.
-// En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días.
+// En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días, o 30 desde el contrato si el cliente contrata.
 import { anotaEstudio, marcaSolicitud, quitaEstudio, RESULTADO, resultadoDe } from "./analisis.js";
-import { deQuien, filtroDe, opcionesDe, orden, suyo } from "./equipo.js";
+import { deQuien, filtroDe, opcionesDe, orden, parteDe, suyo } from "./equipo.js";
+import { conservaEstudios } from "./clientes.js";
 import { hoyES } from "./correo.js";
 import { contiene, hoja, palabras, uno } from "./lista.js";
-export const DIAS_COMPARATIVA = 7;
+export const DIAS_COMPARATIVA = 7, DIAS_CONTRATADO = 30;
 const MAX = 400000, CLAVE = /^[a-z0-9-]{1,80}$/;
 const cab = { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" };
 const json = (o, status = 200) => Response.json(o, { status, headers: cab });
@@ -51,23 +52,36 @@ async function ofertas(req, env, p, y) {
 }
 
 const masDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-const PLAZO = DIAS_COMPARATIVA * 24 * 3600e3;
-export const caducanComparativas = (env, ahora = Date.now()) => env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+const DIA = 24 * 3600e3, PLAZO = DIAS_COMPARATIVA * DIA;
+// Condición de los estudios que siguen vivos: los de los últimos 7 días y los contratados, hasta 30 días desde que se marcaron. c: el nombre de la tabla en la consulta
+export const vive = (c, ahora = Date.now()) => `(${c}.creada >= ${ahora - PLAZO} OR (${c}.creada >= ${ahora - PLAZO - DIAS_CONTRATADO * DIA} AND EXISTS (SELECT 1 FROM resultados v WHERE v.ref = ${c}.id AND v.resultado = 'contratado' AND v.cerrado > '${masDias(hoyES(ahora), -DIAS_CONTRATADO)}')))`;
+const caduca = r => Math.max(r.creada + PLAZO, r.resultado === "contratado" && r.cerrado ? Date.parse(r.cerrado) + DIAS_CONTRATADO * DIA : 0);
+export async function caducanComparativas(env, ahora = Date.now()) {
+  await conservaEstudios(env, `NOT ${vive("c", ahora)}`);
+  return env.DB.prepare(`DELETE FROM comparativas WHERE NOT ${vive("comparativas", ahora)}`).run();
+}
 
+export const MAX_SUMINISTROS = 50;
+const escrito = l => l.length > 0 && l.length <= 80 && l.every(([k, v]) => /^[a-z0-9_]{1,20}$/.test(k) && typeof v === "string" && v.length <= 200);
 function comparativaValida(c) {
   if (!c || typeof c !== "object" || !texto(c.nombre, 60) || !texto(c.oferta, 100) || !numero(c.anual, 1e7) || !/^\d{4}-\d\d-\d\d$/.test(c.fecha) || !(c.hasta === null || /^\d{4}-\d\d-\d\d$/.test(c.hasta))) return null;
-  const campos = Object.entries(c.campos || {}); if (!campos.length || campos.length > 80 || !campos.every(([k, v]) => /^[a-z0-9_]{1,20}$/.test(k) && typeof v === "string" && v.length <= 200)) return null;
-  return { nombre: c.nombre, oferta: c.oferta, anual: c.anual, fecha: c.fecha, hasta: c.hasta, campos: Object.fromEntries(campos) };
+  const campos = Object.entries(c.campos || {}); if (!escrito(campos)) return null;
+  const r = { nombre: c.nombre, oferta: c.oferta, anual: c.anual, fecha: c.fecha, hasta: c.hasta, campos: Object.fromEntries(campos) };
+  if (c.suministros === undefined) return r;
+  // Varios suministros: lo escrito en cada uno. entra: los que ahorran y van en el estudio
+  if (!Array.isArray(c.suministros) || !c.suministros.length || c.suministros.length > MAX_SUMINISTROS) return null;
+  r.suministros = []; for (const s of c.suministros) { const e = Object.entries(s?.e || {}); if (!texto(s?.nombre, 40) || !numero(Math.abs(s.anual), 1e7) || !escrito(e)) return null; r.suministros.push({ nombre: s.nombre, ...s.propia === true ? { propia: true } : {}, ...s.fuera === true ? { fuera: true } : {}, entra: s.entra === true, anual: s.anual, e: Object.fromEntries(e) }); }
+  r.energias = [...new Set(r.suministros.filter(s => s.entra).map(s => s.e.k === "gas" ? "gas" : "luz"))].join(" "); return r.energias ? r : null;
 }
 const ORDEN = { "": "c.creada DESC", ahorro: "json_extract(c.datos, '$.anual') DESC, c.creada DESC", borra: "c.creada", nombre: "c.busca" }, TARJETAS = 24;
 // Una página de tarjetas, sin los datos de la factura: esos se piden al abrir cada estudio
 async function listaComparativas(env, url, y) {
-  const v = k => url.searchParams.get(k) || "", desde = Date.now() - PLAZO, de = filtroDe(y, v("de"), "c.canal"), base = `FROM comparativas c LEFT JOIN resultados r ON r.ref = c.id WHERE c.creada >= ? AND ${suyo(y, "c.canal")}`;
-  const donde = `${base} AND ${de.sql} AND ? IN ('', CASE json_extract(c.datos, '$.campos.k') WHEN 'gas' THEN 'gas' ELSE 'luz' END) AND ? IN ('', CASE json_extract(c.datos, '$.campos.s') WHEN 'negocio' THEN 'negocio' ELSE 'hogar' END) AND ? IN ('', r.resultado) AND ${contiene("c.busca")}`;
-  const datos = [desde, y.v, de.v, uno(v("k"), ["luz", "gas"]), uno(v("s"), ["hogar", "negocio"]), uno(v("r"), Object.keys(RESULTADO)), palabras(v("q"))];
-  const [t, { n }] = await Promise.all([env.DB.prepare(`SELECT count(*) n, avg(json_extract(c.datos, '$.anual')) media, count(DISTINCT CASE r.resultado WHEN 'contratado' THEN r.grupo END) contratados, count(DISTINCT CASE r.resultado WHEN 'firma' THEN r.grupo END) firma ${base}`).bind(desde, y.v).first(), env.DB.prepare(`SELECT count(*) n ${donde}`).bind(...datos).first()]);
-  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, c.datos, r.resultado ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
-  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, caduca: r.creada + PLAZO }; }) });
+  const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "c.canal"), base = `FROM comparativas c LEFT JOIN resultados r ON r.ref = c.id WHERE ${vive("c")} AND ${suyo(y, "c.canal")}`;
+  const donde = `${base} AND ${de.sql} AND instr(CASE json_extract(c.datos, '$.campos.k') WHEN 'gas' THEN 'gas' WHEN 'varios' THEN json_extract(c.datos, '$.energias') ELSE 'luz' END, ?) > 0 AND ? IN ('', CASE json_extract(c.datos, '$.campos.s') WHEN 'negocio' THEN 'negocio' ELSE 'hogar' END) AND ? IN ('', r.resultado) AND ${contiene("c.busca")}`;
+  const datos = [y.v, de.v, uno(v("k"), ["luz", "gas"]), uno(v("s"), ["hogar", "negocio"]), uno(v("r"), Object.keys(RESULTADO)), palabras(v("q"))];
+  const [t, { n }] = await Promise.all([env.DB.prepare(`SELECT count(*) n, avg(json_extract(c.datos, '$.anual')) media, count(DISTINCT CASE r.resultado WHEN 'contratado' THEN r.grupo END) contratados, count(DISTINCT CASE r.resultado WHEN 'firma' THEN r.grupo END) firma ${base}`).bind(y.v).first(), env.DB.prepare(`SELECT count(*) n ${donde}`).bind(...datos).first()]);
+  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, json_remove(c.datos, '$.suministros') datos, (SELECT count(*) FROM json_each(c.datos, '$.suministros') j WHERE json_extract(j.value, '$.entra') = 1) suministros, r.resultado, r.cerrado, EXISTS (SELECT 1 FROM firmas f WHERE f.copia = c.id AND f.estado = 'enviado' AND f.caduca > ${Date.now()}) espera ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
+  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", n: r.suministros, s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, espera: !!r.espera, caduca: caduca(r) }; }) });
 }
 // Cómo va cada uno: sale de la estadística, que no lleva nombres de clientes y sigue ahí cuando se borran los estudios.
 // Quien tiene gente a su cargo lleva sumado lo de su gente. Cada uno ve solo su rama
@@ -92,10 +106,10 @@ async function firma(req, env, y) {
 async function comparativas(req, env, url, p, y) {
   if (p.length === 1 && req.method === "GET") return listaComparativas(env, url, y);
   if (!(p.length === 2 || (p.length === 3 && p[2] === "resultado" && req.method === "POST")) || !/^[0-9a-f-]{36}$/.test(p[1])) return json({ error: "Comparativa no válida." }, 400);
-  const hay = await env.DB.prepare("SELECT canal, creada, datos FROM comparativas WHERE id = ?").bind(p[1]).first();
+  const hay = await env.DB.prepare(`SELECT canal, creada, datos, ${vive("c")} vive FROM comparativas c WHERE id = ?`).bind(p[1]).first();
   if (hay && !y.jefe && !y.ids.includes(hay.canal)) return json({ error: "Comparativa no válida." }, 404);
   if (req.method === "GET" || p[2]) {
-    if (!hay || hay.creada < Date.now() - PLAZO) return json({ error: "Este estudio ya no está. Puede que lo haya borrado otra persona." }, 404);
+    if (!hay?.vive) return json({ error: "Este estudio ya no está. Puede que lo haya borrado otra persona." }, 404);
     if (req.method === "GET") return json({ ...JSON.parse(hay.datos), id: p[1], creada: hay.creada });
     const r = String((await req.json().catch(() => null))?.r);
     if (!Object.hasOwn(RESULTADO, r) || !await resultadoDe(env, p[1])) return json({ error: "Este estudio no se puede marcar." }, 400);
@@ -103,13 +117,20 @@ async function comparativas(req, env, url, p, y) {
   }
   if (req.method === "DELETE") { if (!hay) return json({ ok: true }); await quitaEstudio(env, p[1]); await env.DB.prepare("DELETE FROM comparativas WHERE id = ?").bind(p[1]).run(); return json({ ok: true }); }
   if (req.method !== "PUT") return json({ error: "No permitido." }, 405);
-  if (!(Number(req.headers.get("content-length")) <= 12000)) return json({ error: "Comparativa no válida." }, 413);
+  if (!(Number(req.headers.get("content-length")) <= 200000)) return json({ error: "Comparativa no válida." }, 413); // 50 suministros caben de sobra
   const c = comparativaValida(await req.json().catch(() => null)); if (!c) return json({ error: "No se ha podido guardar la comparativa." }, 400);
   await env.DB.prepare("INSERT INTO comparativas (id, creada, datos, canal) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET datos = excluded.datos").bind(p[1], Date.now(), JSON.stringify(c), hay ? hay.canal : y.id).run();
   await anotaEstudio(env, p[1], c, hay ? hay.canal : y.id).catch(x => console.error("análisis", x.message));
   return json({ ok: true });
 }
 
+// Comisiones de las tarifas del Excel: { lista: { "hogar-luz:tarifa": { fijo, mwh } } }, en € por contrato y en € por MWh al año.
+// Cada uno recibe solo la suya, ya descontada. Nunca la entera, ni el porcentaje, ni la de quien tiene encima
+async function comisiones(env, y) {
+  const parte = parteDe(y); if (parte === null) return json({ lista: {} });
+  const { lista = {} } = JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'comisiones:panel'").first())?.valor || "{}"), r = (v, d) => Number(((v || 0) * parte).toFixed(d));
+  return json({ lista: Object.fromEntries(Object.entries(lista).map(([k, c]) => [k, { fijo: r(c.fijo, 2), mwh: r(c.mwh, 4) }])) });
+}
 export async function estudio(req, env, url, p, y) {
   // panel() ya comprueba el origen en los POST; aquí también cuentan PUT y DELETE
   if (req.method !== "GET" && req.headers.get("origin") !== url.origin) return json({ error: "No permitido." }, 403);
@@ -118,10 +139,12 @@ export async function estudio(req, env, url, p, y) {
   if (p[0] === "comparativas") return comparativas(req, env, url, p, y);
   if (p[0] === "rendimiento" && p.length === 1 && req.method === "GET") return rendimiento(env, url, y);
   if (p[0] === "firma" && p.length === 1) return firma(req, env, y);
+  if (p[0] === "comisiones") return p.length === 1 && req.method === "GET" ? comisiones(env, y) : json({ error: "No existe." }, 404);
   // Todas las tarifas del Excel, también las de negocio, que no están en la web pública. Se cargan en D1 cada mes
   if (p[0] === "precios" && p.length === 1 && req.method === "GET") return json(JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'tarifas:panel'").first())?.valor || "{}"));
   if (p.length > 1 || req.method !== "GET") return json({ error: "No existe." }, 404);
   const r = await env.ASSETS.fetch(`${url.origin}/panel/${p[0]}`), h = new Headers(r.headers);
   for (const k in cab) h.set(k, cab[k]);
+  if (p[0] === "avisador.js") h.set("service-worker-allowed", "/panel");
   return new Response(r.body, { status: r.status, headers: h });
 }

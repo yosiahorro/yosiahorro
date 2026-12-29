@@ -30,6 +30,9 @@
     // Seguimiento de clientes. Solo se abre con SEGUIMIENTO "si" y un plazo en MESES_SEGUIMIENTO.
     "SEGUIMIENTO": "si",
     "MESES_SEGUIMIENTO": "15",
+    // Meses que se guarda lo básico de quien contrató, desde el contrato. Vacío o 0: apagado.
+    // No encender sin el plazo del bufete y la página de privacidad cambiada antes.
+    "CONSERVA_MESES": "",
     // Correo a clientes. Exige MODO "real", ENVIO_CLIENTES "si" y el secreto BREVO_CLAVE. Sin eso solo salen pruebas.
     // No usar Cloudflare para esto: su servicio de correo no admite correos comerciales.
     "ENVIO_CLIENTES": "no",
