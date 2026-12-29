@@ -12,6 +12,7 @@ import { informe } from "./informe.js";
 import { inicio } from "./inicio.js";
 import { cpValido, lugarDe } from "./lugar.js";
 import { accionEnvio, cupsValido, encola, envia, envioDe, ofertas, panelEnvio, pidePotencia, reintenta, sincroniza, textoEnvio, vaAlCrm } from "./crm.js";
+import { paginaApp } from "./app.js";
 import { cifras, esc, et, fecha, fila as filaDe, hace, llama, pagina, vacio } from "./pagina.js";
 import { buscaTarifa, enHtml, enTexto, titulo } from "./tarifa.js";
 
@@ -260,7 +261,8 @@ export async function panel(req, env, url, y) {
   if (p[0] === "analisis") return panelAnalisis(req, env, url, p.slice(1), y);
   if (p[0] === "avisos") return panelAvisos(req, env, url, p.slice(1), y);
   if (["facturas", "facturas.js", "factura.js", "factura-piezas.js"].includes(p[0])) return !y.jefe ? pagina("No existe", "<h1>No existe</h1>", 404) : facturas(req, env, url, p);
-  if (["estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
+  if (p[0] === "app" && p.length === 1) return paginaApp();
+  if (["app.js", "estudio", "estudio.js", "dibujo.js", "calculo.js", "logos", "precios", "ofertas", "comparativas", "firma", "rendimiento"].includes(p[0])) return estudio(req, env, url, p, y);
   if (!p.length) return inicio(env, y);
   if (p[0] === "solicitudes" && p.length === 1) {
     const v = k => url.searchParams.get(k) || "", de = filtroDe(y, v("de"), "s.canal"), f = { ver: uno(v("ver"), ["nueva", "hecha"]), q: v("q").trim().slice(0, 100), tipo: uno(v("tipo"), Object.keys(TIPO)), r: uno(v("r"), Object.keys(RESULTADO)), de: de.de, orden: uno(v("orden"), ["antes"]), crm: y.jefe ? uno(v("crm"), ["mal"]) : "" };

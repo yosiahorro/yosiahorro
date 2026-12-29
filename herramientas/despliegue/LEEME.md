@@ -93,3 +93,11 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - **Avisos > Apuntados** (`/panel/avisos/personas`) son todos los que marcaron la casilla, también quien solo preguntó. A todos se les sigue buscando ahorro.
 - `firma` es un valor más de `resultados.resultado`, sin migración. No cuenta como contrato. Al marcar un estudio se marca también su solicitud. Una versión anterior del servidor lo enseñaría sin nombre: antes de volver atrás, pasar los `firma` a `pendiente`.
 - Las piezas comunes de las páginas (tira de cifras, etiquetas, filas) están en `servidor/pagina.js`. Pruebas: `servidor/clientes.test.js`.
+
+## App del panel
+El panel se instala desde el navegador, sin tiendas. `servidor/app.js` añade a cada página el manifiesto, el icono, el botón "Descargar la app" del menú y la página `/panel/app` con los pasos. `web/panel/app.js` es lo que se ejecuta en el navegador.
+
+- No hay service worker ni copias en el aparato: la app abre siempre lo publicado, y publicar no cambia. Solo se apunta en el navegador si ya se ha instalado (`ys-app`).
+- El manifiesto y los iconos están en `web/app/`, que es público, porque algunos móviles los piden sin identificarse.
+- En iPhone, descargar un archivo deja la app sin salida (fallo 290847 de WebKit). Por eso los archivos pasan por `window.guardaEnIphone`, que abre el menú Compartir. Una descarga nueva en el panel tiene que usarlo.
+- Las páginas de `pagina()` solo admiten el programa `/panel/app.js`: lo permite `politica()`.

@@ -1,6 +1,7 @@
 // Quién es quién en el panel: quien lleva la web, los canales o comerciales y su gente, con los niveles que hagan falta.
 // Los permisos se comprueban siempre aquí, en el servidor. Cada uno ve lo suyo y lo de quien depende de él.
 import { enviaInterno } from "./correo.js";
+import { BAJA, conApp, politica } from "./app.js";
 import { cifras, esc, et, fecha, pagina, vacio } from "./pagina.js";
 
 const GALLETA = "ys-como", CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -189,9 +190,10 @@ async function quitaInventado(env, y) {
 export async function conMenu(r, y, url) {
   if (!(r.headers.get("content-type") || "").startsWith("text/html")) return r;
   const l = [["/panel", "Inicio"], ["/panel/solicitudes", "Solicitudes"], ["/panel/clientes", "Clientes"], ["/panel/avisos", "Avisos"], ["/panel/estudio", "Estudios"], ...y.jefe ? [["/panel/facturas", "Facturas"], ["/panel/analisis", "Análisis"]] : [], ["/panel/equipo", "Equipo"]];
-  const x = url.pathname.split("/")[2], dentro = !x ? "" : l.find(([u]) => u === `/panel/${x}`)?.[0] || "/panel/solicitudes"; // una solicitud está en /panel/<id>
-  const nav = `<nav>${l.map(([u, t]) => `<a href="${u}"${url.pathname === u ? ' aria-current="page"' : u === dentro ? ' aria-current="true"' : ""}>${t}</a>`).join("")}</nav>`;
+  const x = url.pathname.split("/")[2], dentro = !x || x === "app" ? "" : l.find(([u]) => u === `/panel/${x}`)?.[0] || "/panel/solicitudes"; // una solicitud está en /panel/<id>
+  const nav = `<nav>${l.map(([u, t]) => `<a href="${u}"${url.pathname === u ? ' aria-current="page"' : u === dentro ? ' aria-current="true"' : ""}>${t}</a>`).join("")}${BAJA}</nav>`;
   const banda = y.como ? `<div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:#052a1b;color:#fff;padding:10px max(4vw,16px);font:600 16px Figtree,sans-serif"><span>Estás viendo el panel de ${esc(y.nombre)}. Lo que hagas aquí cuenta de verdad.</span><form method="post" action="/panel/equipo/salir" style="margin:0"><button style="min-height:40px;padding:6px 14px;background:#fff;color:#06402a">Volver al mío</button></form></div>` : "";
   const h = new Headers(r.headers); h.delete("content-length"); h.delete("etag");
-  return new Response((await r.text()).replace(/<nav>[\s\S]*?<\/nav><\/header>/, () => `${nav}</header>${banda}`).replace("<body>", y.jefe ? "<body>" : "<body data-equipo>"), { status: r.status, headers: h });
+  const csp = politica(h.get("content-security-policy"), url.origin); if (csp) h.set("content-security-policy", csp);
+  return new Response(conApp(await r.text()).replace(/<nav>[\s\S]*?<\/nav><\/header>/, () => `${nav}</header>${banda}`).replace("<body>", y.jefe ? "<body>" : "<body data-equipo>"), { status: r.status, headers: h });
 }

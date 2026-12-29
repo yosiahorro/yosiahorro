@@ -318,7 +318,7 @@ function archivo() {
   if (vista() === "pdf") return new File([pdf(lienzos, n, D.telefono)], `${n}.pdf`, { type: "application/pdf" });
   return new File([bytes(lienzos[0], "image/png")], `${n}.png`, { type: "image/png" });
 }
-$("baja").onclick = () => { const f = archivo(), a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); guardaCopia(); };
+$("baja").onclick = () => { const f = archivo(); if (window.guardaEnIphone) { guardaCopia(); return window.guardaEnIphone(f); } const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); guardaCopia(); };
 $("comparte").onclick = async () => { const f = archivo(); guardaCopia(); try { await navigator.share({ files: [f] }); } catch (x) { if (x.name !== "AbortError") { $("e").textContent = "Tu navegador no deja compartirlo desde aquí. Descárgalo y adjúntalo."; $("e").hidden = false; } } };
 try { $("comparte").hidden = !navigator.canShare?.({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }); } catch { }
 
