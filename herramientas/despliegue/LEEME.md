@@ -15,7 +15,7 @@ El servidor publicado lleva un cambio hecho a mano sobre el código empaquetado 
 
 ## Subir un servidor nuevo
 
-El código empaquetado no cabe en una llamada del conector. Se sube como archivo de un Worker temporal (`carga-temporal`), que lo copia a R2 (`despliegue/w.js`) al visitar una ruta secreta de yosiahorro.com. Después el conector lo lee, comprueba su huella y publica `yosiahorro`. Al acabar se borran la ruta, el Worker temporal y el archivo. Publicar siempre con `keep_bindings: ["secret_text"]` para no perder los secretos. Antes, aplicar en D1 las migraciones nuevas.
+Empaquetar con esbuild 0.28.2, `--bundle --minify --format=esm --platform=browser`, desde la carpeta del repositorio. Antes de publicar, comprobar que el paquete de la carpeta compartida tiene la misma huella que lo publicado: si no, alguien ha publicado algo más. El código empaquetado no cabe en una llamada del conector. Se sube como archivo de un Worker temporal (`carga-temporal`), que lo copia a R2 (`despliegue/w.js`) al visitar una ruta secreta de yosiahorro.com. Después el conector lo lee, comprueba su huella y publica `yosiahorro`. Al acabar se borran la ruta, el Worker temporal y el archivo. Publicar siempre con `keep_bindings: ["secret_text"]` para no perder los secretos. Antes, aplicar en D1 las migraciones nuevas.
 
 ## Seguimiento de clientes
 
@@ -55,6 +55,16 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - Una vez al día, desde las 06:00, se consulta cómo va cada contrato y se enseña en el panel.
 - Probar: `npm run probar`.
 
+## Contratar desde un estudio (cuarto paso)
+- `web/panel/contratar.js` y la ruta `/panel/contratar` (`contrata()` en `servidor/index.js`). El cliente firma en la pantalla de quien hace el estudio y entra como una solicitud de contrato normal, con DNI, factura y firma. Se borra a los 60 días, como las demás. No necesita migración.
+- Firmar a distancia: `servidor/firma.js`, `web/firma.html` y la tabla `firmas` (migración 0013). El comercial envía un enlace; el cliente pone las 4 últimas cifras de su móvil, completa y firma. Nada va al CRM hasta que firma. El enlace vale 3 días, una sola firma y 5 intentos; al firmar, caducar o anular se borra lo que llevaba. En la base solo está la huella del enlace.
+- En MODO "prueba" el correo del enlace va siempre a AVISO_PARA. En "real" sale por Brevo al cliente; no depende de ENVIO_CLIENTES.
+- El formulario y el texto que se firma están en un solo sitio, `web/contrato.js`, para el panel y para el cliente. Es público: no poner ahí nada interno. El texto de la autorización está pendiente del bufete: no cambiarlo.
+- DNI, IBAN, CUPS y firma nunca se guardan en la copia del estudio ni en el navegador. Si la oferta cambia después de firmar, hay que firmar otra vez.
+- `tarifaDeEstudio()` (`servidor/tarifa.js`) busca la tarifa por sus precios. Si no coincide, o es una oferta escrita a mano, queda `mano: true` y nunca va sola al CRM: se tramita desde Solicitudes.
+- Mismo ensayo que el resto de envíos: con MODO "prueba", el CRM comprueba y no guarda nada.
+- Un contrato por estudio, salvo que el CRM rechazara el anterior. La solicitud cuenta una sola vez en Análisis (`resultados.doble`).
+
 ## Facturas (/panel/facturas)
 
 `servidor/facturas.js` y `web/panel/factura*.js`. Migraciones 0007, 0008 y 0009. Los datos de quien factura están en la tabla `ajustes`, clave `factura:emisor`, y los clientes en `factura:cliente:<id>`. Nunca en el repositorio.
@@ -93,3 +103,35 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - **Avisos > Apuntados** (`/panel/avisos/personas`) son todos los que marcaron la casilla, también quien solo preguntó. A todos se les sigue buscando ahorro.
 - `firma` es un valor más de `resultados.resultado`, sin migración. No cuenta como contrato. Al marcar un estudio se marca también su solicitud. Una versión anterior del servidor lo enseñaría sin nombre: antes de volver atrás, pasar los `firma` a `pendiente`.
 - Las piezas comunes de las páginas (tira de cifras, etiquetas, filas) están en `servidor/pagina.js`. Pruebas: `servidor/clientes.test.js`.
+
+## Conservar a los contratados (apagado)
+
+`CONSERVA_MESES` en `wrangler.jsonc`. Vacío o 0, todo se borra como siempre. Con un número, al borrarse sola la solicitud (`DIAS`) o el estudio (7 días) de alguien marcado como contratado queda una ficha en `clientes` con nombre, contacto, tarifa, día del contrato, permanencia y quién lo lleva. Nunca DNI, IBAN, CUPS, dirección, firma, factura ni consumo. Se borra al cumplirse los meses desde el contrato, o a mano.
+
+- La ficha no tiene permiso para avisos (`consentimiento` sin `texto`): no sale en Apuntados ni se le escribe.
+- Quien se da de baja de los avisos y tiene contrato pierde el permiso y sigue como cliente.
+- Antes de encenderlo: plazo del bufete, página de privacidad cambiada y sí de quien lleva la web. No recupera a los que ya se hayan borrado.
+- Al apagarlo no se borran de golpe las fichas ya guardadas: caen a los `MESES_SEGUIMIENTO`.
+
+## Ofertas y comisiones en Estudios
+- La lista de ofertas es `web/panel/ofertas.js`: buscador, orden y filtros. Un filtro que no distingue nada no sale. Mientras nadie elija otra, va puesta la que más ahorra al cliente, también si se ordena por comisión.
+- Las comisiones son privadas: `actualizar.py` escribe `privado/comisiones.json` y se carga en `ajustes`, clave `comisiones:panel`, igual que `tarifas:panel` y a la vez. Nunca en GitHub, la web pública, el PDF, la imagen ni las copias de los estudios.
+- `/panel/comisiones` da a cada uno solo la suya, ya descontada. `miembros.reparto` es cuánto menos cobra que su superior, en %. Vacío: 15 si depende de quien lleva la web; más abajo, sin comisiones hasta ponerlo. Al quitar a alguien, su gente cambia de superior y vuelve a vacío.
+- `resultados.reparto` guarda el reparto que había al contratar, de quien lo llevaba hacia arriba. Todavía no lo enseña ninguna página.
+- Aplicar la migración 0015 ANTES de publicar. Solo añade dos columnas: la versión anterior funciona igual con ella.
+
+## App del panel
+El panel se instala desde el navegador, sin tiendas. `servidor/app.js` añade a cada página el manifiesto, el icono, el botón "Descargar la app" del menú y la página `/panel/app` con los pasos. `web/panel/app.js` es lo que se ejecuta en el navegador.
+
+- No hay copias en el aparato: la app abre siempre lo publicado, y publicar no cambia. El único service worker, `web/panel/avisador.js`, solo enseña notificaciones; no debe llevar `fetch` ni guardar páginas. Solo se apunta en el navegador si ya se ha instalado (`ys-app`).
+- El manifiesto y los iconos están en `web/app/`, que es público, porque algunos móviles los piden sin identificarse.
+- En iPhone, descargar un archivo deja la app sin salida (fallo 290847 de WebKit). Por eso los archivos pasan por `window.guardaEnIphone`, que abre el menú Compartir. Una descarga nueva en el panel tiene que usarlo.
+- Las páginas de `pagina()` solo admiten el programa `/panel/app.js`: lo permite `politica()`.
+- En móvil y tablet, la app instalada carga además `web/app/movil.css` (condición `MOVIL`, en `servidor/app.js`): barra abajo o a la izquierda, tarjetas y animaciones. Solo es estilo sobre las mismas páginas; el navegador y el ordenador no la cargan. Un color o un tamaño de la app se cambia ahí. Se respeta "reducir movimiento".
+- La cookie `ys-abierta` (solo `/panel`, media hora) evita que la portada del cerdito salga en cada página.
+- Notificaciones (`servidor/notifica.js`, migración 0012, tabla `aparatos`): cada persona las activa en cada aparato con el botón de Inicio. Una solicitud nueva avisa a `JEFE`; al pasarla, a quien la recibe y a quien está por encima y no la veía. Nunca llevan datos del cliente. A quién pertenece un aparato se decide al enviar, por el correo: en pausa o quitado no recibe. Con `MODO` en prueba solo llegan a `JEFE`.
+- La clave que firma las notificaciones la crea el servidor la primera vez y queda en `ajustes` (`notificaciones:clave`). No borrarla: habría que activarlas otra vez en todos los aparatos.
+- Marcador del mes: `servidor/marcador.js`, en Inicio y en `/panel/marcador`. Cuenta los `contratado` por la fecha en que se marcaron. `resultados.doble = 1` es una solicitud cuyo contrato ya cuenta su estudio.
+- Aplicar la migración 0012 ANTES de publicar: sin ella no abren Inicio ni Equipo. Solo añade una tabla, una columna y dos índices: la versión anterior del servidor funciona igual con ella.
+- El botón "Ver" de un estudio es `web/panel/ensena.js`: las dos hojas del PDF a pantalla completa (se acerca con dos dedos, sin botones de zoom, pedido por Pablo), sin los avisos internos de la tarifa. La imagen de móvil ("Para WhatsApp") es solo para compartir.
+- "Descargar la app" sale siempre en el menú del navegador, también si ya está instalada (pedido por Pablo). Dentro de la app instalada no.

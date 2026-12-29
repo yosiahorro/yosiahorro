@@ -1,7 +1,8 @@
 // Estudio personalizado, solo en el panel. El cálculo y el PDF se hacen en el navegador.
 // En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días.
 import { anotaEstudio, marcaSolicitud, quitaEstudio, RESULTADO, resultadoDe } from "./analisis.js";
-import { deQuien, filtroDe, opcionesDe, orden, suyo } from "./equipo.js";
+import { deQuien, filtroDe, opcionesDe, orden, parteDe, suyo } from "./equipo.js";
+import { conservaEstudios } from "./clientes.js";
 import { hoyES } from "./correo.js";
 import { contiene, hoja, palabras, uno } from "./lista.js";
 export const DIAS_COMPARATIVA = 7;
@@ -52,7 +53,10 @@ async function ofertas(req, env, p, y) {
 
 const masDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const PLAZO = DIAS_COMPARATIVA * 24 * 3600e3;
-export const caducanComparativas = (env, ahora = Date.now()) => env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+export async function caducanComparativas(env, ahora = Date.now()) {
+  await conservaEstudios(env, ahora - PLAZO);
+  return env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+}
 
 function comparativaValida(c) {
   if (!c || typeof c !== "object" || !texto(c.nombre, 60) || !texto(c.oferta, 100) || !numero(c.anual, 1e7) || !/^\d{4}-\d\d-\d\d$/.test(c.fecha) || !(c.hasta === null || /^\d{4}-\d\d-\d\d$/.test(c.hasta))) return null;
@@ -66,8 +70,8 @@ async function listaComparativas(env, url, y) {
   const donde = `${base} AND ${de.sql} AND ? IN ('', CASE json_extract(c.datos, '$.campos.k') WHEN 'gas' THEN 'gas' ELSE 'luz' END) AND ? IN ('', CASE json_extract(c.datos, '$.campos.s') WHEN 'negocio' THEN 'negocio' ELSE 'hogar' END) AND ? IN ('', r.resultado) AND ${contiene("c.busca")}`;
   const datos = [desde, y.v, de.v, uno(v("k"), ["luz", "gas"]), uno(v("s"), ["hogar", "negocio"]), uno(v("r"), Object.keys(RESULTADO)), palabras(v("q"))];
   const [t, { n }] = await Promise.all([env.DB.prepare(`SELECT count(*) n, avg(json_extract(c.datos, '$.anual')) media, count(DISTINCT CASE r.resultado WHEN 'contratado' THEN r.grupo END) contratados, count(DISTINCT CASE r.resultado WHEN 'firma' THEN r.grupo END) firma ${base}`).bind(desde, y.v).first(), env.DB.prepare(`SELECT count(*) n ${donde}`).bind(...datos).first()]);
-  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, c.datos, r.resultado ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
-  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, caduca: r.creada + PLAZO }; }) });
+  const h = hoja(n, v("p"), TARJETAS), { results } = await env.DB.prepare(`SELECT c.id, c.creada, c.canal, c.datos, r.resultado, EXISTS (SELECT 1 FROM firmas f WHERE f.copia = c.id AND f.estado = 'enviado' AND f.caduca > ${Date.now()}) espera ${donde} ORDER BY ${Object.hasOwn(ORDEN, v("orden")) ? ORDEN[v("orden")] : ORDEN[""]}, c.id LIMIT ? OFFSET ?`).bind(...datos, h.por, h.salta).all();
+  return json({ resumen: { n: t.n, media: t.media || 0, contratados: t.contratados, firma: t.firma }, gente: opcionesDe(y), n, p: h.p, paginas: h.paginas, lista: results.map(r => { const { campos: c, ...d } = JSON.parse(r.datos); return { ...d, id: r.id, compania: c.compania || "", tarifa: c.tarifa || "", k: c.k === "gas" ? "gas" : "luz", s: c.s === "negocio" ? "negocio" : "hogar", peaje: c.peaje || "", de: deQuien(y, r.canal), resultado: r.resultado, espera: !!r.espera, caduca: r.creada + PLAZO }; }) });
 }
 // Cómo va cada uno: sale de la estadística, que no lleva nombres de clientes y sigue ahí cuando se borran los estudios.
 // Quien tiene gente a su cargo lleva sumado lo de su gente. Cada uno ve solo su rama
@@ -110,6 +114,13 @@ async function comparativas(req, env, url, p, y) {
   return json({ ok: true });
 }
 
+// Comisiones de las tarifas del Excel: { lista: { "hogar-luz:tarifa": { fijo, mwh } } }, en € por contrato y en € por MWh al año.
+// Cada uno recibe solo la suya, ya descontada. Nunca la entera, ni el porcentaje, ni la de quien tiene encima
+async function comisiones(env, y) {
+  const parte = parteDe(y); if (parte === null) return json({ lista: {} });
+  const { lista = {} } = JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'comisiones:panel'").first())?.valor || "{}"), r = (v, d) => Number(((v || 0) * parte).toFixed(d));
+  return json({ lista: Object.fromEntries(Object.entries(lista).map(([k, c]) => [k, { fijo: r(c.fijo, 2), mwh: r(c.mwh, 4) }])) });
+}
 export async function estudio(req, env, url, p, y) {
   // panel() ya comprueba el origen en los POST; aquí también cuentan PUT y DELETE
   if (req.method !== "GET" && req.headers.get("origin") !== url.origin) return json({ error: "No permitido." }, 403);
@@ -118,10 +129,12 @@ export async function estudio(req, env, url, p, y) {
   if (p[0] === "comparativas") return comparativas(req, env, url, p, y);
   if (p[0] === "rendimiento" && p.length === 1 && req.method === "GET") return rendimiento(env, url, y);
   if (p[0] === "firma" && p.length === 1) return firma(req, env, y);
+  if (p[0] === "comisiones") return p.length === 1 && req.method === "GET" ? comisiones(env, y) : json({ error: "No existe." }, 404);
   // Todas las tarifas del Excel, también las de negocio, que no están en la web pública. Se cargan en D1 cada mes
   if (p[0] === "precios" && p.length === 1 && req.method === "GET") return json(JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'tarifas:panel'").first())?.valor || "{}"));
   if (p.length > 1 || req.method !== "GET") return json({ error: "No existe." }, 404);
   const r = await env.ASSETS.fetch(`${url.origin}/panel/${p[0]}`), h = new Headers(r.headers);
   for (const k in cab) h.set(k, cab[k]);
+  if (p[0] === "avisador.js") h.set("service-worker-allowed", "/panel");
   return new Response(r.body, { status: r.status, headers: h });
 }

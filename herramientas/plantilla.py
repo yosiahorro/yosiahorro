@@ -8,13 +8,13 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.formatting.rule import FormulaRule
 from openpyxl.utils import get_column_letter as L
 
-FILAS = 200
+FILAS = 500
 P6 = range(1, 7)
 FIN = ["Duración del precio (meses)", "Permanencia (meses)", "Factura", "Válida hasta", "Disponible", "Comentario", "Recomendada"]
 VAR = ["Precio variable"]
 RARAS = ["Máximo anual (kWh)", "Descuento en potencia el primer año (%)"]
 MES = ["Oferta del mes", "Por qué es buena"]
-INT = ["Meses antes de avisar (interno)"]
+INT = ["Meses antes de avisar (interno)", "Comisión por contrato (€, interno)", "Comisión por consumo (€/MWh al año, interno)"]
 LUZ = ["Compañía", "Tarifa", "Tipo de precio", "Potencia P1 (€/kW día)", "Potencia P2 (€/kW día)", "Consumo P1 (€/kWh)", "Consumo P2 (€/kWh)", "Consumo P3 (€/kWh)"]
 LUZ6 = ["Compañía", "Tarifa", "Tipo de precio"] + [f"Potencia P{i} (€/kW día)" for i in P6] + [f"Consumo P{i} (€/kWh)" for i in P6]
 GAS = ["Compañía", "Tarifa", "Peaje", "Coste fijo (€/mes)", "Consumo (€/kWh)"]
@@ -39,8 +39,10 @@ AYUDA = {
     "Oferta del mes": "Solo una en todo el archivo. Es la del aviso de la web.",
     "Por qué es buena": "Una frase corta. Se ve en la web.",
     "Meses antes de avisar": "Dato interno, no se ve en la web. Meses que esperamos tras el contrato antes de avisar al cliente de otra oferta. Vacío: sin espera.",
+    "Comisión por contrato": "Dato interno, no sale en la web ni en los estudios. Lo que te pagan por cada contrato, entero. Lo que cobra cada comercial se calcula solo.",
+    "Comisión por consumo": "Dato interno. Si te pagan según lo que gasta el cliente: euros por cada MWh al año. Se suma a la comisión por contrato.",
 }
-LIMITES = {"Máximo anual": (100, 5000000), "Descuento en potencia": (1, 100), "Potencia": (0, .5), "Consumo": (.01, 1), "Duración del precio": (1, 120), "Permanencia": (0, 60), "Meses antes de avisar": (0, 36)}
+LIMITES = {"Máximo anual": (100, 5000000), "Descuento en potencia": (1, 100), "Potencia": (0, .5), "Consumo": (.01, 1), "Duración del precio": (1, 120), "Permanencia": (0, 60), "Meses antes de avisar": (0, 36), "Comisión por contrato": (0, 20000), "Comisión por consumo": (0, 200)}
 VERDE, NOCHE, CLARO = "1FE082", "06402A", "E3FBEE"
 F = lambda **k: Font(name="Arial", **{"size": 11, **k})
 fino = Side(style="thin", color="CFE0D7")
@@ -65,7 +67,7 @@ for f, t in enumerate(["1. Escribe una fila por tarifa en la hoja que le toque. 
     "2. Pon todos los precios SIN impuestos y en las unidades del encabezado.",
     "3. En gas, añade una fila por cada peaje que ofrezca la tarifa.",
     "4. Marca Recomendada en las que quieras enseñar primero: hasta 4 de hogar y hasta 2 de negocio.",
-    "5. Meses antes de avisar es solo para nosotros: no sale en la web ni lo ve el cliente.",
+    "5. Las columnas en amarillo son solo para nosotros: no salen en la web ni las ve el cliente.",
     "6. Luz de negocio: 2.0TD hasta 15 kW, 3.0TD si pasa de 15 kW en algún periodo, 6.1TD en alta tensión hasta 30 kV.",
     "7. Si una oferta se retira, no borres la fila: pon No en Disponible. Así deja de ofrecerse, pero no perdemos sus datos.",
     "8. Si una tarifa cambia de precio cada mes, pon Sí en Precio variable y mándanos los precios nuevos cada mes.",
@@ -117,7 +119,7 @@ for nombre, cab in HOJAS.items():
             s.add_data_validation(v); v.add(rango)
         for r in range(2, FILAS + 1):
             x = s.cell(r, i); x.font = F(); x.border = Border(bottom=fino); x.alignment = Alignment(vertical="center")
-            if "€" in h: x.number_format = "0.00" if "mes" in h else "0.000000"
+            if "€" in h: x.number_format = "0.00" if "mes" in h or "Comisión" in h else "0.000000"
             if h == "Válida hasta": x.number_format = "dd/mm/yyyy"
     # Las retiradas se ven tachadas y en gris
     d = L(cab.index("Disponible") + 1)

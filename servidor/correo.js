@@ -81,14 +81,30 @@ export async function enviaInterno(env, para, m) {
   await env.CORREO.send({ from: de, to: env.AVISO_PARA, subject: m.asunto, text: m.texto, html: m.html });
 }
 
+// El enlace para firmar. Lo pide alguien desde el panel para un cliente suyo, así que no depende de ENVIO_CLIENTES, que es para los avisos.
+// En pruebas va siempre a quien lleva la web. No lleva DNI, cuenta, dirección ni CUPS: solo se ven tras comprobar quién es
+export async function enviaFirma(env, { nombre, correo, oferta, energia, modo, caduca, enlace, de: quien, falta: tiene }) {
+  const prueba = modo !== "real" || env.MODO !== "real", hasta = new Date(caduca).toLocaleString("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  if (!prueba && !brevoListo(env)) throw new Error("envío a clientes sin configurar");
+  const asunto = `${prueba ? "[Prueba] " : ""}Revisa tus datos y firma para tu contrato de ${energia}`, mano = ["tu DNI", ...tiene.includes("factura") ? [] : ["tu factura"], "tu número de cuenta"];
+  const l = [`Hola, ${nombre}:`, `${quien ? `${quien}, de YoSíAhorro, te ha preparado` : "Te hemos preparado"} el cambio a ${oferta}. Para seguir, revisa tus datos y firma la autorización. Se hace desde el móvil.`];
+  const m = [`Ten a mano ${mano.slice(0, -1).join(", ")} y ${mano.at(-1)}.`, "Para abrirlo te pediremos las 4 últimas cifras de tu móvil.", `El enlace vale hasta el ${hasta} y sirve para una sola firma.`, "Esta firma no contrata nada. El contrato te llegará aparte y solo valdrá si lo firmas."], pie = "Si no esperabas este correo, no hagas nada. No reenvíes el enlace a nadie.", legal = `${env.WEB}/legal/privacidad.html`;
+  const p = x => `<p style="margin:0 0 14px">${esc(x)}</p>`;
+  const texto = `${l.join("\n\n")}\n\nRevisar y firmar: ${enlace}\n\n${m.join("\n\n")}\n\n${pie}\nPrivacidad: ${legal}`;
+  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body style="margin:0;background:#ffffff;color:#052a1b;font:17px/1.5 Figtree,Helvetica,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px"><tr><td bgcolor="#1fe082" style="background:#1fe082;padding:20px 24px"><img src="${env.WEB}/logo-correo.png" width="196" height="40" alt="YoSíAhorro" style="display:block;border:0;color:#052a1b;font:bold 24px/40px Helvetica,Arial,sans-serif"></td></tr><tr><td style="padding:26px 24px">${l.map(p).join("")}<p style="margin:20px 0 22px"><a href="${esc(enlace)}" style="display:inline-block;background:#06402a;color:#ffffff;text-decoration:none;font-weight:bold;padding:15px 26px;border-radius:10px">Revisar y firmar</a></p>${m.map(p).join("")}</td></tr><tr><td style="padding:18px 24px 30px;border-top:1px solid #cfe0d7;font-size:14px;color:#4a6458">${esc(pie)}<br><a href="${legal}" style="color:#087a45">Qué hacemos con tus datos</a></td></tr></table></td></tr></table></body></html>`;
+  const de = { email: env.CORREO_CLIENTES || env.AVISO_DESDE, name: "YoSíAhorro" }, para = prueba ? env.AVISO_PARA : correo;
+  if (!brevoListo(env)) return void await env.CORREO.send({ from: de, to: para, subject: asunto, text: texto, html });
+  await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], replyTo: de, subject: asunto, htmlContent: html, textContent: texto });
+}
+
 // Una factura con su PDF. La manda el titular a mano desde el panel, así que no depende de MODO ni de ENVIO_CLIENTES.
-// Se envía copia al propio remitente para que quede en su buzón. Un error sin "estado", o de 500 en adelante, deja la duda de si salió.
+// Se envía copia al propio remitente para que quede en su buzón. El logo es un PNG de la web, porque el correo no admite SVG; si el lector no carga imágenes, se lee el nombre. Un error sin "estado", o de 500 en adelante, deja la duda de si salió.
 export const FACTURACION = "facturacion@yosiahorro.com";
 export const puedeFacturar = brevoListo;
 export async function enviaFactura(env, { nombre, para, asunto, texto, pdf, archivo }) {
   const de = { email: FACTURACION, name: nombre };
   await brevo(env, "POST", "smtp/email", { sender: de, to: [{ email: para }], ...para.toLowerCase() !== FACTURACION && { bcc: [{ email: FACTURACION }] }, replyTo: de, subject: asunto, textContent: texto,
-    htmlContent: `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"></head><body style="margin:0;padding:20px;color:#052a1b;font:16px/1.5 Helvetica,Arial,sans-serif">${esc(texto).replace(/\n/g, "<br>")}</body></html>`, attachment: [{ content: pdf, name: archivo }] });
+    htmlContent: `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body style="margin:0;background:#ffffff;color:#052a1b;font:16px/1.5 Helvetica,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px"><tr><td bgcolor="#1fe082" style="background:#1fe082;padding:20px 24px"><img src="${env.WEB}/logo-correo.png" width="196" height="40" alt="YoSíAhorro" style="display:block;border:0;color:#052a1b;font:bold 24px/40px Helvetica,Arial,sans-serif"></td></tr><tr><td style="padding:24px">${esc(texto).replace(/\n/g, "<br>")}</td></tr></table></body></html>`, attachment: [{ content: pdf, name: archivo }] });
 }
 
 // Quien se da de baja con el botón de su correo queda apuntado en Brevo, no aquí. Se recoge una vez al día.

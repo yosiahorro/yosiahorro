@@ -164,7 +164,7 @@ function preguntaEnvio() {
   $("tmismo").textContent = `Se corrige la misma, con el número ${ed.numero}. La anterior queda guardada.`; $("totra").textContent = `Sale una factura rectificativa, la ${sigue(T.hoy, true)}, para que se la mandes. La ley lo pide cuando ya está enviada.`;
   confirma(true); $("motivo").focus();
 }
-const guarda = (ruta, datos, texto) => hace(async () => { try { const f = await pide(ruta, "POST", datos); await carga(); pon(); dice($("m"), `${texto(f)} Se está descargando el PDF.`, true); el("a", { href: `/panel/facturas/pdf/${f.id}`, download: "" }).click(); } finally { confirma(false); } });
+const guarda = (ruta, datos, texto) => hace(async () => { try { const f = await pide(ruta, "POST", datos); await carga(); pon(); dice($("m"), `${texto(f)} Se está descargando el PDF.`, true); const u = `/panel/facturas/pdf/${f.id}`; if (window.guardaEnIphone) window.guardaEnIphone(u); else el("a", { href: u, download: "" }).click(); } finally { confirma(false); } });
 $("si").onclick = () => guarda("emitir", lee(), f => `Factura ${f.numero} emitida.`);
 $("mismo").onclick = () => guarda("corregir", { ...lee(), id: ed.id, motivo: $("motivo").value }, f => `Factura ${f.numero} corregida.`);
 $("otra").onclick = $("rectif").onclick = () => guarda("emitir", { ...lee(), fecha: T.hoy, rectifica: { id: ed.id, motivo: $("motivo").value } }, f => `Factura rectificativa ${f.numero} emitida.`);
