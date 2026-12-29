@@ -60,7 +60,13 @@ const deCorreos = async (env, correos) => correos.length ? (await env.DB.prepare
 
 // Ha entrado una solicitud por la web, que es de quien lleva la web hasta que la pasa, o un contrato que ha pedido alguien del equipo
 const QUE = { contrato: "Quieren un contrato.", llamada: "Piden una llamada.", negocio: "Un negocio pide un estudio." };
-export const notificaNueva = async (env, s) => JSON.parse(s.datos).copia && !s.canal ? 0 : manda(env, await deCorreos(env, jefes(env)), { titulo: `${s.modo === "prueba" ? "Prueba: t" : "T"}ienes una solicitud nueva`, cuerpo: `${s.canal ? "Un contrato de tu equipo." : QUE[s.tipo]} Pulsa para verla.`, ir: `/panel/${s.id}` });
+export async function notificaNueva(env, s) {
+  const { copia, distancia } = JSON.parse(s.datos), t = (titulo, cuerpo) => ({ titulo: `${s.modo === "prueba" ? "Prueba: " : ""}${titulo}`, cuerpo: `${cuerpo} Pulsa para ver${distancia ? "lo" : "la"}.`, ir: `/panel/${s.id}` });
+  // Quien envió el enlace no estaba delante cuando el cliente firmó
+  if (distancia && s.canal && env.MODO === "real" && s.modo === "real") { const m = await env.DB.prepare("SELECT correo FROM miembros WHERE id = ? AND estado = 'activo' AND inventado = 0").bind(s.canal).first(); if (m) await manda(env, await deCorreos(env, [m.correo]), t("Tu cliente ha firmado", "Ya tienes su contrato en Solicitudes.")); }
+  if (copia && !distancia && !s.canal) return 0;
+  return manda(env, await deCorreos(env, jefes(env)), distancia ? t("Un cliente ha firmado", s.canal ? "Lo envió alguien de tu equipo." : "Ya tienes su contrato en Solicitudes.") : t(s.modo === "prueba" ? "tienes una solicitud nueva" : "Tienes una solicitud nueva", s.canal ? "Un contrato de tu equipo." : QUE[s.tipo]));
+}
 
 // Alguien pasa una solicitud o un cliente. Se enteran quien lo recibe y quien está por encima, salvo los que ya lo veían.
 // En pruebas, o si alguien es inventado, solo se entera quien lleva la web, como con los correos

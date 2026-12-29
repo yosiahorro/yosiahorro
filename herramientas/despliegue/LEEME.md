@@ -57,6 +57,9 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 
 ## Contratar desde un estudio (cuarto paso)
 - `web/panel/contratar.js` y la ruta `/panel/contratar` (`contrata()` en `servidor/index.js`). El cliente firma en la pantalla de quien hace el estudio y entra como una solicitud de contrato normal, con DNI, factura y firma. Se borra a los 60 días, como las demás. No necesita migración.
+- Firmar a distancia: `servidor/firma.js`, `web/firma.html` y la tabla `firmas` (migración 0013). El comercial envía un enlace; el cliente pone las 4 últimas cifras de su móvil, completa y firma. Nada va al CRM hasta que firma. El enlace vale 3 días, una sola firma y 5 intentos; al firmar, caducar o anular se borra lo que llevaba. En la base solo está la huella del enlace.
+- En MODO "prueba" el correo del enlace va siempre a AVISO_PARA. En "real" sale por Brevo al cliente; no depende de ENVIO_CLIENTES.
+- El formulario y el texto que se firma están en un solo sitio, `web/contrato.js`, para el panel y para el cliente. Es público: no poner ahí nada interno. El texto de la autorización está pendiente del bufete: no cambiarlo.
 - DNI, IBAN, CUPS y firma nunca se guardan en la copia del estudio ni en el navegador. Si la oferta cambia después de firmar, hay que firmar otra vez.
 - `tarifaDeEstudio()` (`servidor/tarifa.js`) busca la tarifa por sus precios. Si no coincide, o es una oferta escrita a mano, queda `mano: true` y nunca va sola al CRM: se tramita desde Solicitudes.
 - Mismo ensayo que el resto de envíos: con MODO "prueba", el CRM comprueba y no guarda nada.

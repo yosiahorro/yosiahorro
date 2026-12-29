@@ -50,3 +50,56 @@ test("nadie contrata con el estudio de otro, sin firma o con datos mal", async (
   const neg = { ambito: "negocio", energia: "luz", peaje: "3.0TD", mano: false, datos: { ...OFERTA, potencia: [.1, .1, .1, .1, .1, .1], consumo: [.1, .1, .1, .1, .1, .1] } }; assert.equal((await e.crea("ana@example.com", pedido({ tarifa: neg, auto: false }))).estado, 400); // falta el titular
   const r = await e.crea("ana@example.com", pedido({ tarifa: neg, auto: false, titular: { tipo: "sociedad", nombre: "Bar Inventado SL", nif: "B12345674", representante: "Carmen Inventada" }, firmanteNif: "12345678Z" })); assert.equal(r.estado, 201, r.t); assert.equal(JSON.parse(e.sol(r.j.id).datos).tarifa.peaje, "3.0TD");
 });
+
+// ---------- Firmar a distancia ----------
+const DATOS = { nombre: "Carmen Inventada", correo: "carmen@example.com", telefono: "600000001" };
+const envio = (mas = {}) => { const { tarifa, anual, potencia, estudio } = pedido(); return { tarifa, anual, potencia, estudio, datos: DATOS, ...mas }; };
+async function lejos() {
+  const e = await monta(), post = (q, ruta, d) => e.pide(q, ruta, { method: "POST", datos: JSON.stringify(d) }).then(r => ({ ...r, j: JSON.parse(r.t) }));
+  const manda = async (q, d = envio()) => { const r = await post(q, "/panel/contratar/enlaces", d); if (r.estado !== 201) return r; const s = await post(q, `/panel/contratar/enlaces/${r.j.id}/enviar`, {}); return { ...s, id: r.j.id, token: /firma#([0-9a-f]{64})/.exec(e.correos.at(-1).text)[1] }; };
+  return { ...e, post, manda, cliente: (que, d) => post(null, `/api/firma/${que}`, d), firma: id => e.db.prepare("SELECT * FROM firmas WHERE solicitud = ?").get(id) };
+}
+const firmado = (token, mas = {}) => { const { tarifa, anual, potencia, estudio, ...d } = pedido(); return { ...d, token, cifras: "0001", ...mas }; };
+
+test("el cliente firma desde su enlace, y solo entonces sale hacia el CRM", async () => {
+  const e = await lejos(); await e.estudio(EST, "m1"); const r = await e.manda("ana@example.com", envio({ datos: { ...DATOS, nif: "12345678Z", iban: "ES9121000418450200051332" } })); assert.equal(r.estado, 200, r.t); assert.equal(r.j.prueba, true);
+  const m = e.correos.at(-1); assert.equal(m.to, JEFE); assert.match(m.subject, /^\[Prueba\]/); assert.ok(!(m.text + m.html).match(/12345678Z|ES91|600000001/)); // en pruebas, nunca al cliente
+  assert.equal(e.db.prepare("SELECT count(*) n FROM envios").get().n, 0); assert.ok(!e.firma(r.id).token.includes(r.token));
+  const lista = (await e.pide("ana@example.com", "/panel/solicitudes")).t; assert.match(lista, /Esperando la firma/); assert.ok(!(await e.pide("luis@example.com", "/panel/solicitudes")).t.includes("Carmen")); assert.match((await e.pide("ana@example.com", "/panel/comparativas")).t, /"espera":true/);
+  // Sin las cifras no se ve nada
+  assert.equal((await e.cliente("abre", { token: r.token })).t, '{"ok":true}'); const mal = await e.cliente("datos", { token: r.token, cifras: "9999" }); assert.equal(mal.estado, 403); assert.ok(!mal.t.includes("Carmen"));
+  const d = (await e.cliente("datos", { token: r.token, cifras: "0001" })).j; assert.equal(d.datos.nif, "12345678Z"); assert.equal(d.auto, true); assert.equal(e.firma(r.id).intentos, 0);
+  assert.equal((await e.cliente("firmar", firmado(r.token, { firma: "" }))).estado, 400); assert.equal((await e.cliente("firmar", firmado(r.token, { cifras: "9999" }))).estado, 403); assert.equal((await e.cliente("firmar", firmado(r.token, { auto: false }))).estado, 409);
+  const f = await e.cliente("firmar", firmado(r.token)); assert.equal(f.estado, 201, f.t); await e.acaba(f.j);
+  const s = e.sol(r.id), x = JSON.parse(s.datos); assert.equal(s.canal, "m1"); assert.match(x.texto, /empresa colaboradora/); assert.equal(x.distancia.correo, "carmen@example.com"); assert.equal(e.db.prepare("SELECT estado FROM envios WHERE solicitud = ?").get(r.id).estado, "enviado"); assert.equal(e.res(EST).resultado, "firma"); assert.match(e.correos.at(-1).subject, /ha firmado desde su enlace/);
+  assert.equal(e.firma(r.id).estado, "firmado"); assert.equal(e.firma(r.id).previo, ""); assert.equal((await e.cliente("datos", { token: r.token, cifras: "0001" })).estado, 410); assert.match((await e.pide("ana@example.com", `/panel/${r.id}`)).t, /Firmada a distancia/); // una sola vez
+  assert.equal((await e.post("ana@example.com", "/panel/contratar/enlaces", envio())).estado, 409);
+});
+
+test("un enlace se bloquea, se vuelve a enviar, se anula y caduca, y se borra lo que llevaba", async () => {
+  const { caducanFirmas } = await import("./firma.js"), { limpia } = await import("./index.js"), e = await lejos(); await e.estudio(EST, null); const r = await e.manda(JEFE);
+  for (let i = 0; i < 4; i++) assert.equal((await e.cliente("datos", { token: r.token, cifras: "1234" })).estado, 403); assert.equal((await e.cliente("datos", { token: r.token, cifras: "1234" })).estado, 410); assert.equal((await e.cliente("datos", { token: r.token, cifras: "0001" })).estado, 410);
+  assert.equal((await e.post("luis@example.com", `/panel/contratar/enlaces/${r.id}/enviar`, {})).estado, 404); assert.equal((await e.post(JEFE, `/panel/contratar/enlaces/${r.id}/enviar`, {})).estado, 200); const nuevo = /firma#([0-9a-f]{64})/.exec(e.correos.at(-1).text)[1];
+  assert.equal((await e.cliente("abre", { token: r.token })).estado, 404); assert.equal((await e.cliente("datos", { token: nuevo, cifras: "0001" })).estado, 200);
+  // Otro del mismo estudio deja sin efecto el primero. La limpieza de incompletas no toca los que esperan
+  const o = await e.manda(JEFE); assert.equal(e.firma(r.id).estado, "anulado"); assert.equal(e.sol(r.id), undefined); e.db.prepare("UPDATE solicitudes SET creada = creada - 200000000").run(); await limpia(e.env); assert.ok(e.sol(o.id));
+  e.db.prepare("UPDATE firmas SET caduca = ? WHERE solicitud = ?").run(Date.now() - 1000, o.id); assert.equal((await e.cliente("abre", { token: o.token })).estado, 410); assert.match((await e.pide(JEFE, "/panel/solicitudes")).t, /Caducado/);
+  await caducanFirmas(e.env, Date.now() + 2 * 3600e3); assert.deepEqual([e.firma(o.id).estado, e.firma(o.id).previo, e.sol(o.id)], ["caducado", "", undefined]); await caducanFirmas(e.env, Date.now() + 11 * 864e5); assert.equal(e.db.prepare("SELECT count(*) n FROM firmas").get().n, 0);
+  const z = await e.manda(JEFE); const f = await e.pide(JEFE, `/panel/contratar/enlaces/${z.id}/anular`, { datos: { a: 1 } }); assert.equal(f.estado, 303); assert.equal(e.sol(z.id), undefined); assert.equal((await e.cliente("abre", { token: z.token })).estado, 404);
+});
+
+test("para enviar hacen falta nombre, correo y móvil, y lo que se escriba tiene que estar bien", async () => {
+  const e = await lejos(); await e.estudio(EST, "m1"); for (const mal of [{ nombre: "" }, { correo: "x" }, { telefono: "985000000" }, { nif: "12345678A" }, { iban: "ES00" }, { cups: "ES1" }]) assert.equal((await e.manda("ana@example.com", envio({ datos: { ...DATOS, ...mal } }))).estado, 400, JSON.stringify(mal));
+  assert.equal((await e.manda("luis@example.com")).estado, 404); assert.equal(e.db.prepare("SELECT count(*) n FROM firmas").get().n, 0); assert.equal(e.correos.length, 0);
+  // Si los precios cambian mientras tanto, no se firma una oferta que ya no existe
+  const r = await e.manda("ana@example.com"); e.db.prepare("UPDATE ajustes SET valor = replace(valor, '0.15', '0.16') WHERE clave = 'tarifas:panel'").run(); assert.equal((await e.cliente("firmar", firmado(r.token))).estado, 409);
+  // Si firma delante, el enlace deja de valer
+  e.db.prepare("UPDATE ajustes SET valor = replace(valor, '0.16', '0.15') WHERE clave = 'tarifas:panel'").run(); const a = await e.crea("ana@example.com", pedido()); assert.equal(a.estado, 201, a.t); await e.acaba(a.j); assert.equal(e.firma(r.id).estado, "anulado"); assert.equal((await e.cliente("abre", { token: r.token })).estado, 404);
+});
+
+test("si se corta al subir los documentos puede repetir, y los que ya subió el comercial se quedan", async () => {
+  const e = await lejos(); await e.estudio(EST, null); const s = (await import("./index.js")).default, van = [], sube = async (j, c) => (await s.fetch(new Request(`${WEB}/api/solicitudes/${j.id}/archivos/${c}`, { method: "PUT", headers: { origin: WEB, "x-token": j.token, "content-length": "8", "x-nombre": c }, body: "%PDF-1.4" }), e.env, { waitUntil: p => van.push(p) })).status;
+  const r = await e.post(JEFE, "/panel/contratar/enlaces", envio()); assert.equal(await sube(r.j, "factura"), 200); assert.equal((await e.post(JEFE, `/panel/contratar/enlaces/${r.j.id}/enviar`, {})).estado, 200); const token = /firma#([0-9a-f]{64})/.exec(e.correos.at(-1).text)[1];
+  assert.deepEqual((await e.cliente("datos", { token, cifras: "0001" })).j.tiene, ["factura"]); const a = await e.cliente("firmar", firmado(token)); await sube(a.j, "dni-delante"); const b = await e.cliente("firmar", firmado(token)); assert.equal(b.estado, 201); assert.equal(await sube(a.j, "dni-delante"), 404);
+  for (const c of ["dni-delante", "dni-detras"]) assert.equal(await sube(b.j, c), 200); assert.equal(e.db.prepare("SELECT count(*) n FROM archivos").get().n, 3); const f = await s.fetch(new Request(`${WEB}/api/solicitudes/${b.j.id}/fin`, { method: "POST", headers: { origin: WEB, "x-token": b.j.token } }), e.env, { waitUntil: p => van.push(p) }); assert.equal(f.status, 200); await Promise.all(van); assert.equal(e.firma(r.j.id).estado, "firmado");
+});

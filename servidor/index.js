@@ -10,6 +10,7 @@ import { caducanComparativas, estudio } from "./estudio.js";
 import { cajaPase, conMenu, deQuien, filtroDe, identifica, opcionesDe, panelEquipo, suyo } from "./equipo.js";
 import { cabecera, contiene, filtros, hoja, palabras, pie, uno, vuelta } from "./lista.js";
 import { facturas } from "./facturas.js";
+import { caducanFirmas, enlaces, firmaCliente, firmado, listaFirmas } from "./firma.js";
 import { informe } from "./informe.js";
 import { inicio } from "./inicio.js";
 import { cpValido, lugarDe } from "./lugar.js";
@@ -25,12 +26,12 @@ const MAX_ARCHIVO = 12 * 1024 * 1024, MAX_ARCHIVOS = 10, HORA = 3600e3;
 const CAMPOS = { contrato: ["dni-delante", "dni-detras", "factura"], negocio: ["factura"], llamada: [] };
 const NEGOCIOS = ["Bar o restaurante", "Tienda", "Oficina", "Taller", "Industria", "Comunidad", "Sin indicar"];
 
-const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-class Fallo extends Error { constructor(estado, texto, codigo) { super(texto); this.estado = estado; this.codigo = codigo; } }
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
-const huella = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
-const abierto = env => env.MODO === "prueba" || env.MODO === "real";
+export class Fallo extends Error { constructor(estado, texto, codigo) { super(texto); this.estado = estado; this.codigo = codigo; } }
+export const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+export const huella = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
+export const abierto = env => env.MODO === "prueba" || env.MODO === "real";
 
 export function ibanValido(v) {
   if (!/^ES\d{22}$/.test(v)) return false;
@@ -121,8 +122,24 @@ function valida(e) {
   return d;
 }
 
+// Lo que lleva un contrato que sale de un estudio, firme el cliente aquí o a distancia. e: lo escrito y firmado, con la tarifa del estudio
+export async function contratoDe(env, origen, e) {
+  const d = valida({ ...e, tipo: "contrato", elegida: e.tarifa, avisos: undefined }); delete d.avisos; delete d.comparativa;
+  if (!d.firma) throw new Fallo(400, "Falta la firma del cliente.");
+  const t = d.tarifa = await tarifaDeEstudio(env, origen, e.tarifa, e.anual), crm = await vaAlCrm(env, t);
+  // La autorización que ha firmado dice si sus datos van a la empresa colaboradora: si no coincide, tiene que firmar la otra
+  if (!t || crm !== (e.auto === true)) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a intentarlo.");
+  if (t.ambito === "negocio") d.titular = titularValido(e.titular);
+  return Object.assign(d, paraCrm({ ...e, suministro: { ...e.direccion, potencia: e.potencia } }, d.titular, t), { oferta: titulo(t), texto: crm ? VERSION_TEXTO_CRM : VERSION_TEXTO_PANEL });
+}
+// Un contrato por estudio, salvo que el CRM rechazara el anterior. c: { sol, canal } del estudio
+export async function contratoYa(env, c) {
+  const ya = c.sol && await env.DB.prepare("SELECT s.id, s.tipo, s.datos, e.estado FROM solicitudes s LEFT JOIN envios e ON e.solicitud = s.id WHERE s.id = ? AND s.estado <> 'incompleta' AND s.canal IS ?").bind(c.sol, c.canal).first();
+  return { ya, sigue: ya?.tipo === "contrato" && ya.estado !== "rechazado" };
+}
 // Un contrato pedido desde un estudio del panel, con el cliente delante. Solo se crea la solicitud: los documentos entran después por /api, como los de la web
 async function contrata(req, env, url, p, y) {
+  if (p[1] === "enlaces") return enlaces(req, env, url, p.slice(2), y);
   if (p.length === 2 && req.method === "GET") {
     const s = await env.DB.prepare(`SELECT id FROM solicitudes WHERE id = ? AND ${suyo(y, "canal")}`).bind(p[1], y.v).first(), e = s && await envioDe(env, s.id); if (!e) return json({ ya: false });
     return json({ ya: !["pendiente", "enviando"].includes(e.estado), bien: e.estado === "enviado", texto: `${textoEnvio(e)}. ${e.motivo}`.trim() });
@@ -130,18 +147,11 @@ async function contrata(req, env, url, p, y) {
   if (p.length !== 1 || req.method !== "POST") throw new Fallo(404, "No existe.");
   if (!abierto(env)) throw new Fallo(503, "Los contratos están cerrados ahora mismo.");
   if (!(Number(req.headers.get("content-length")) <= 450000)) throw new Fallo(413, "Solicitud demasiado grande.");
-  const e = await req.json().catch(() => null), d = valida(e && { ...e, tipo: "contrato", elegida: e.tarifa, avisos: undefined }); delete d.avisos; delete d.comparativa;
-  if (!d.firma) throw new Fallo(400, "Falta la firma del cliente.");
+  const e = await req.json().catch(() => null); if (!e || typeof e !== "object") throw new Fallo(400, "Solicitud no válida.");
   const c = await env.DB.prepare(`SELECT id, canal, json_extract(datos, '$.campos.solicitud') sol FROM comparativas WHERE id = ? AND ${suyo(y, "canal")}`).bind(String(e.estudio), y.v).first();
   if (!c) throw new Fallo(404, "Este estudio ya no está. Vuelve a guardarlo.");
-  // Un contrato por estudio, salvo que el CRM rechazara el anterior
-  const ya = c.sol && await env.DB.prepare("SELECT s.id, s.tipo, s.datos, e.estado FROM solicitudes s LEFT JOIN envios e ON e.solicitud = s.id WHERE s.id = ? AND s.estado <> 'incompleta' AND s.canal IS ?").bind(c.sol, c.canal).first();
-  if (ya?.tipo === "contrato" && ya.estado !== "rechazado") return json({ error: "Este cliente ya tiene un contrato pedido.", ir: `/panel/${ya.id}` }, 409);
-  const t = d.tarifa = await tarifaDeEstudio(env, url.origin, e.tarifa, e.anual), crm = await vaAlCrm(env, t);
-  // La autorización que ha firmado dice si sus datos van a la empresa colaboradora: si no coincide, tiene que firmar la otra
-  if (!t || crm !== (e.auto === true)) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
-  if (t.ambito === "negocio") d.titular = titularValido(e.titular);
-  Object.assign(d, paraCrm({ ...e, suministro: { ...e.direccion, potencia: e.potencia } }, d.titular, t), { oferta: titulo(t), texto: crm ? VERSION_TEXTO_CRM : VERSION_TEXTO_PANEL, copia: c.id, estudio: (await resultadoDe(env, c.id))?.id, via: ya ? JSON.parse(ya.datos).via : { origen: "panel" } });
+  const { ya, sigue } = await contratoYa(env, c); if (sigue) return json({ error: "Este cliente ya tiene un contrato pedido.", ir: `/panel/${ya.id}` }, 409);
+  const d = Object.assign(await contratoDe(env, url.origin, e), { copia: c.id, estudio: (await resultadoDe(env, c.id))?.id, via: ya ? JSON.parse(ya.datos).via : { origen: "panel" } });
   const id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID();
   await env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos, canal) VALUES (?, 'contrato', ?, ?, ?, ?, ?)").bind(id, env.MODO, Date.now(), await huella(token), JSON.stringify(d), c.canal).run();
   return json({ id, token }, 201);
@@ -155,16 +165,16 @@ async function conTarifa(env, origen, e, d) {
   else if (e.tipo !== "negocio") throw new Fallo(409, motivo === "cambio" ? "Los precios de esta oferta acaban de cambiar. Revisa los nuevos y vuelve a enviarlo." : "Esta oferta ya no está disponible. Elige otra de la lista. No se ha enviado nada.", "oferta");
 }
 
-async function borra(env, id) {
+export async function borra(env, id) {
   const { results } = await env.DB.prepare("SELECT clave FROM archivos WHERE solicitud = ?").bind(id).all();
   if (results.length) await env.ARCHIVOS.delete(results.map(r => r.clave));
-  await env.DB.batch([suelta(env, id), env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM envios WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM pases WHERE ref = ?").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
+  await env.DB.batch([suelta(env, id), env.DB.prepare("DELETE FROM archivos WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM envios WHERE solicitud = ?").bind(id), env.DB.prepare("DELETE FROM pases WHERE ref = ?").bind(id), env.DB.prepare("DELETE FROM firmas WHERE solicitud = ? AND estado NOT IN ('caducado', 'anulado')").bind(id), env.DB.prepare("DELETE FROM solicitudes WHERE id = ?").bind(id)]);
 }
 
 // El aviso no lleva nombre, teléfono, DNI ni cuenta: solo dice que hay algo nuevo y dónde verlo
 async function avisa(env, s) {
   if (!env.AVISO_DESDE || !env.CORREO) return false;
-  const que = s.tipo === "contrato" && JSON.parse(s.datos).copia ? "Contrato firmado desde un estudio" : { contrato: "Quieren un contrato", llamada: "Piden una llamada", negocio: "Un negocio pide un estudio" }[s.tipo];
+  const { copia, distancia } = JSON.parse(s.datos), que = distancia ? "Un cliente ha firmado desde su enlace" : s.tipo === "contrato" && copia ? "Contrato firmado desde un estudio" : { contrato: "Quieren un contrato", llamada: "Piden una llamada", negocio: "Un negocio pide un estudio" }[s.tipo];
   const d = JSON.parse(s.datos), crm = await envioDe(env, s.id);
   try {
     await env.CORREO.send({ from: env.AVISO_DESDE, to: env.AVISO_PARA, subject: `${s.modo === "prueba" ? "[Prueba] " : ""}${que} en YoSíAhorro`,
@@ -195,6 +205,7 @@ async function api(req, env, ctx, url) {
   if (req.headers.get("origin") !== url.origin) throw new Fallo(403, "Petición no permitida.");
   const p = url.pathname.split("/").slice(2);
   if (p[0] === "medir" && p.length === 1 && req.method === "POST") return mide(req, env, url.origin);
+  if (p[0] === "firma") return firmaCliente(req, env, url, p.slice(1));
   if (p[0] !== "solicitudes") throw new Fallo(404, "No existe.");
 
   if (p.length === 1 && req.method === "POST") {
@@ -210,7 +221,7 @@ async function api(req, env, ctx, url) {
   }
 
   const s = p[1] && await env.DB.prepare("SELECT * FROM solicitudes WHERE id = ? AND estado = 'incompleta' AND creada > ?").bind(p[1], Date.now() - HORA).first();
-  if (!s || s.token !== await huella(req.headers.get("x-token") || "")) throw new Fallo(404, "La solicitud ha caducado. Vuelve a enviarla.");
+  if (!s || !s.token || s.token !== await huella(req.headers.get("x-token") || "")) throw new Fallo(404, "La solicitud ha caducado. Vuelve a enviarla.");
 
   if (p[2] === "archivos" && p.length === 4 && req.method === "PUT") {
     const bytes = Number(req.headers.get("content-length"));
@@ -239,7 +250,7 @@ async function api(req, env, ctx, url) {
     if (s.tipo === "negocio" && JSON.parse(s.datos).oferta === "Estudio con factura" && !hay.length) throw new Fallo(400, "Falta la factura.");
     await env.DB.prepare("UPDATE solicitudes SET estado = 'nueva', token = '' WHERE id = ?").bind(s.id).run();
     if (seguimiento(env)) await entra(env, url.origin, s);
-    if (JSON.parse(s.datos).copia) await enlazaEstudio(env, s).catch(x => console.error("análisis", x.message));
+    if (JSON.parse(s.datos).copia) { await firmado(env, s).catch(x => console.error("firma", x.message)); await enlazaEstudio(env, s).catch(x => console.error("análisis", x.message)); }
     // El aviso sale después del envío para poder decir cómo ha ido
     if (s.tipo === "contrato" && await vaAlCrm(env, JSON.parse(s.datos).tarifa)) { await encola(env, s.id); ctx.waitUntil(envia(env, s.id).catch(x => console.error("crm", x.message)).then(() => avisa(env, s))); }
     else ctx.waitUntil(avisa(env, s));
@@ -304,9 +315,9 @@ export async function panel(req, env, url, y) {
     const [todo, t] = await Promise.all([env.DB.prepare(`SELECT count(*) n, coalesce(sum(s.estado = 'nueva'), 0) nuevas, coalesce(sum(s.creada > ?), 0) semana, coalesce(sum(r.resultado = 'firma'), 0) firma, coalesce(sum(r.resultado = 'contratado'), 0) si ${base}`).bind(Date.now() - 7 * 24 * HORA, y.v).first(), env.DB.prepare(`SELECT count(*) n, coalesce(sum(s.estado = 'hecha'), 0) hechas ${donde}`).bind(...datos).first()]);
     const n = { "": t.n, hecha: t.hechas, nueva: t.n - t.hechas }, h = hoja(n[f.ver], v("p"));
     const { results } = await env.DB.prepare(`SELECT s.id, s.tipo, s.estado, s.modo, s.creada, s.canal, s.datos, r.resultado, c.estado crm, c.situacion, c.accion ${donde} AND ? IN ('', s.estado) ORDER BY s.estado = 'hecha', s.creada ${f.orden ? "" : "DESC"}, s.id LIMIT ? OFFSET ?`).bind(...datos, f.ver, h.por, h.salta).all();
-    const gente = opcionesDe(y), aqui = esc(filtros({ ...f, p: h.p > 1 ? h.p : "" })), arriba = cabecera("/panel/solicitudes", f, "Nombre, teléfono, DNI, municipio…", ["ver", [["", "Todas", n[""]], ["nueva", "Pendientes", n.nueva], ["hecha", "Hechas", n.hecha]]], [["tipo", "Tipo", [["", "Todos"], ...Object.entries(TIPO)]], ["r", "En qué acabó", [["", "Todas"], ...Object.entries(RESULTADO)]], ...gente.length ? [["de", "De quién", gente]] : [], ["orden", "Orden", [["", "Las más nuevas"], ["antes", "Las que más esperan"]]], ...f.crm ? [["crm", "CRM", [["", "Todas"], ["mal", "Hay que mirarlas"]]]] : []]);
+    const firmas = await listaFirmas(env, y), gente = opcionesDe(y), aqui = esc(filtros({ ...f, p: h.p > 1 ? h.p : "" })), arriba = cabecera("/panel/solicitudes", f, "Nombre, teléfono, DNI, municipio…", ["ver", [["", "Todas", n[""]], ["nueva", "Pendientes", n.nueva], ["hecha", "Hechas", n.hecha]]], [["tipo", "Tipo", [["", "Todos"], ...Object.entries(TIPO)]], ["r", "En qué acabó", [["", "Todas"], ...Object.entries(RESULTADO)]], ...gente.length ? [["de", "De quién", gente]] : [], ["orden", "Orden", [["", "Las más nuevas"], ["antes", "Las que más esperan"]]], ...f.crm ? [["crm", "CRM", [["", "Todas"], ["mal", "Hay que mirarlas"]]]] : []]);
     const filas = results.map(s => filaSolicitud(y, s, `<form method="post" action="/panel/${s.id}/hecha"><input type="hidden" name="vuelve" value="${aqui}"><button class="g" name="a" value="${s.estado === "hecha" ? "nueva" : "hecha"}">${s.estado === "hecha" ? "Reabrir" : "Hecha"}</button></form>`)).join("");
-    return pagina("Solicitudes", `<div class="cab"><h1>Solicitudes</h1></div>${todo.n ? cifras([[todo.nuevas, "sin atender", "/panel/solicitudes?ver=nueva"], [todo.semana, "nuevas en 7 días"], [todo.firma, "enviadas a firma", "/panel/solicitudes?r=firma"], [todo.si, "contratadas", "/panel/solicitudes?r=contratado"]]) + arriba : ""}${filas ? `<ul class="fs">${filas}</ul>${pie("/panel/solicitudes", f, h, n[f.ver])}` : todo.n ? vacio("Ninguna solicitud coincide", "Prueba con otra palabra o quita algún filtro.") : vacio("Todavía no hay ninguna", "Aquí llegan las que se envían desde la web.")}<p class="s" style="margin-top:28px">Se borran solas a los ${Number(env.DIAS)} días.</p>`);
+    return pagina("Solicitudes", `<div class="cab"><h1>Solicitudes</h1></div>${todo.n ? cifras([[todo.nuevas, "sin atender", "/panel/solicitudes?ver=nueva"], [todo.semana, "nuevas en 7 días"], [todo.firma, "enviadas a firma", "/panel/solicitudes?r=firma"], [todo.si, "contratadas", "/panel/solicitudes?r=contratado"]]) : ""}${h.p === 1 ? firmas : ""}${todo.n ? arriba : ""}${filas ? `<ul class="fs">${filas}</ul>${pie("/panel/solicitudes", f, h, n[f.ver])}` : todo.n ? vacio("Ninguna solicitud coincide", "Prueba con otra palabra o quita algún filtro.") : firmas ? "" : vacio("Todavía no hay ninguna", "Aquí llegan las que se envían desde la web.")}<p class="s" style="margin-top:28px">Se borran solas a los ${Number(env.DIAS)} días.</p>`);
   }
   const s = await env.DB.prepare(`SELECT * FROM solicitudes WHERE id = ? AND estado <> 'incompleta' AND ${suyo(y, "canal")}`).bind(p[0], y.v).first();
   if (!s) return pagina("No existe", "<h1>Esta solicitud ya no existe</h1><p><a href='/panel/solicitudes'>Volver</a></p>", 404);
@@ -337,7 +348,7 @@ export async function panel(req, env, url, y) {
   const ficha = d.avisos && await env.DB.prepare(`SELECT id, contratada FROM clientes WHERE json_extract(consentimiento, '$.solicitud') = ? AND ${suyo(y, "canal")}`).bind(s.id, y.v).first();
   return pagina(quien || TIPO[s.tipo], `<a class="vo" href="/panel/solicitudes">‹ Solicitudes</a><h1>${esc(quien) || TIPO[s.tipo]}</h1><div class="tl">${et(TIPO[s.tipo], { contrato: "os", negocio: "am" }[s.tipo])} ${r?.resultado !== "pendiente" ? etResultado(r.resultado) : s.estado === "hecha" ? et("Hecha", "gr") : et("Sin atender", "am")} ${s.modo === "prueba" ? et("Prueba", "gr") : ""}</div>
 <div class="dc pri"><div><section class="cj"><h2>Sus datos</h2><dl>${fila("Recibida", `${fecha(s.creada)}, ${hace(s.creada)}`)}${fila("Oferta", esc(d.oferta))}${fila("Su factura", esc(d.comparativa))}${fila("Negocio", esc(d.negocio))}${d.titular ? fila("Titular", d.titular.tipo === "sociedad" ? "Sociedad" : "Autónomo") + fila(d.titular.tipo === "sociedad" ? "Razón social" : "Nombre", esc(d.titular.nombre)) + fila(d.titular.tipo === "sociedad" ? "CIF" : "NIF", esc(d.titular.nif)) + fila("Representante", esc(d.titular.representante)) + fila("DNI del representante", esc(d.firmanteNif)) : ""}${fila("Nombre", esc(d.nombre))}${fila("DNI o NIE", esc(d.nif))}${d.suministro ? fila("CUPS", esc(d.suministro.cups)) + (d.suministro.potencia ? fila("Potencia contratada", d.suministro.potencia === "mas10" ? "Más de 10 kW" : "10 kW o menos") : "") + fila("Dirección del suministro", esc(`${[d.suministro.calle, d.suministro.numero, d.suministro.piso].filter(Boolean).join(", ")}, ${d.suministro.cp} ${d.suministro.municipio}`)) : ""}${d.cp ? fila("Código postal", esc(lugarDe(d).texto)) : ""}${fila("Teléfono", d.telefono && `<a href="tel:${esc(d.telefono)}">${esc(d.telefono)}</a>`)}${fila("Correo", d.correo && `<a href="mailto:${esc(d.correo)}">${esc(d.correo)}</a>`)}${fila("IBAN", esc((d.iban || "").replace(/(.{4})(?=.)/g, "$1 ")))}
-${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl></section>${d.tarifa ? `<section class="cj">${enHtml(d.tarifa)}</section>` : ""}</div>
+${fs.map(f => fila(CAMPO[f.campo], `<a href="/panel/${s.id}/archivo/${f.clave.split("/")[1]}">Descargar ${esc(f.nombre)}</a>`)).join("")}${fila("Autorización", s.tipo === "contrato" ? `Texto del ${esc(d.texto)}` : `Aceptada, texto del ${esc(d.texto)}`)}${d.distancia ? fila("Firmada a distancia", `El ${fecha(d.distancia.firmada)}, desde el enlace enviado a ${esc(d.distancia.correo)}`) : ""}${fila("Firma", d.firma ? `<img alt="Firma" src="${esc(d.firma)}">` : esc(d.firmaNombre))}</dl></section>${d.tarifa ? `<section class="cj">${enHtml(d.tarifa)}</section>` : ""}</div>
 <div><section class="cj ve"><h2>Siguiente paso</h2><div class="mar">${llama(d.telefono)}<a class="bt p" style="margin:0" href="/panel/estudio#solicitud=${s.id}">Hacer su estudio</a></div>
 <h2>¿En qué acabó?</h2>${botones(r, "solicitud")}<p class="s" style="margin:14px 0 0">Al marcar «Enviado a firma» o «Contratado» pasa a <a href="/panel/clientes">Clientes</a>.${ficha ? ` Pidió avisos: si contrata, apunta su tarifa en <a href="/panel/clientes/${ficha.id}#contrato">su ficha</a>.` : ""}</p>
 <form method="post" action="/panel/${s.id}/hecha"><button class="g" name="a" value="${s.estado === "hecha" ? "nueva" : "hecha"}">${s.estado === "hecha" ? "Volver a pendiente" : "Marcar como hecha"}</button></form></section>
@@ -346,7 +357,7 @@ ${pase ? `<section class="cj">${pase}</section>` : ""}${crm ? `<section class="c
 
 export async function limpia(env, ahora = Date.now()) {
   const dias = Math.max(1, Number(env.DIAS) || 60);
-  const { results } = await env.DB.prepare("SELECT id FROM solicitudes WHERE (estado = 'incompleta' AND creada < ?) OR creada < ? LIMIT 200").bind(ahora - 24 * HORA, ahora - dias * 24 * HORA).all();
+  const { results } = await env.DB.prepare("SELECT id FROM solicitudes WHERE (estado = 'incompleta' AND creada < ? AND id NOT IN (SELECT solicitud FROM firmas WHERE estado = 'enviado')) OR creada < ? LIMIT 200").bind(ahora - 24 * HORA, ahora - dias * 24 * HORA).all();
   for (const { id } of results) await borra(env, id);
   const { results: sin } = await env.DB.prepare("SELECT * FROM solicitudes WHERE estado = 'nueva' AND avisada = 0 LIMIT 20").all();
   for (const s of sin) await avisa(env, s);
@@ -372,6 +383,6 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(informe(env).catch(e => console.error("informe", e.message)));
     if (ev.cron !== "17 * * * *") return; // la otra tarea es solo para el informe de las 08:00
-    ctx.waitUntil(limpia(env)); for (const f of [reintenta, sincroniza]) ctx.waitUntil(f(env, ids => alertaCrm(env, ids)).catch(e => console.error("crm", e.message))); ctx.waitUntil(caducanComparativas(env).then(() => caducaAnalisis(env))); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(bajasDeBrevo(env).then(() => preparaAvisos(env, env.WEB)).finally(() => enviaAprobados(env)));
+    ctx.waitUntil(caducanFirmas(env).catch(e => console.error("firmas", e.message)).then(() => limpia(env))); for (const f of [reintenta, sincroniza]) ctx.waitUntil(f(env, ids => alertaCrm(env, ids)).catch(e => console.error("crm", e.message))); ctx.waitUntil(caducanComparativas(env).then(() => caducaAnalisis(env))); ctx.waitUntil(actualizaMercado(env)); ctx.waitUntil(caducan(env)); ctx.waitUntil(bajasDeBrevo(env).then(() => preparaAvisos(env, env.WEB)).finally(() => enviaAprobados(env)));
   },
 };
