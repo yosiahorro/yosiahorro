@@ -2,7 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { entorno, JEFE } from "./entorno.prueba.js";
-import { preparaAvisos } from "./clientes.js";
+import { caducan, preparaAvisos } from "./clientes.js";
+import { caducanComparativas } from "./estudio.js";
+import { limpia } from "./index.js";
 
 const CANAL = "canal@example.com", SUB = "sub@example.com", OTRO = "otro@example.com", U = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 async function monta() {
@@ -73,4 +75,45 @@ test("marcar devuelve a la misma lista y nunca a otra web; una firma sin nombre 
   assert.equal((await marca(10, "firma", JEFE, "clientes?ver=firma&p=2")).ir, "/panel/clientes?ver=firma&p=2"); assert.ok((await marca(10, "firma", JEFE, "//malo.es?x=1")).ir.startsWith("/panel/analisis/marcar"));
   assert.equal((await pide(JEFE, `/panel/${U(10)}/hecha`, { datos: { a: "hecha", vuelve: "ver=nueva&q=//x" } })).ir, "/panel/solicitudes?ver=nueva&q=%2F%2Fx");
   db.exec("UPDATE resultados SET ref = NULL"); assert.match((await pide(JEFE, "/panel/clientes")).t, /1 enviado a firma sin nombre/); assert.match((await pide(JEFE, "/panel/analisis/marcar?ver=firma")).t, /Datos ya borrados/);
+});
+
+// Hace pasar el tiempo: el estudio y las solicitudes cumplen su plazo
+const DIA = 864e5, vence = async ({ env, db }) => { db.exec(`UPDATE solicitudes SET creada = ${Date.now() - 70 * DIA}, avisada = 1; UPDATE comparativas SET creada = ${Date.now() - 8 * DIA}`); await limpia(env); await caducanComparativas(env); await caducan(env); };
+const SECRETOS = { nif: "12345678Z", iban: "ES9121000418450200051332", firma: "data:image/png;base64,SECRETA", suministro: { cups: "ES0021000000000001RK", calle: "Calle Secreta", numero: "1", cp: "33201", municipio: "Gijón" }, correo: "p@example.com", tarifa: { energia: "luz", ambito: "hogar", datos: { compania: "Cia", tarifa: "T", potencia: [0.1, 0.05], energia: [0.12], duracion: 12, permanencia: 12 } } };
+
+test("apagado, los contratados se borran como siempre", async () => {
+  for (const meses of [undefined, "", "0", "no", "-3"]) { const e = await monta(); if (meses !== undefined) e.env.CONSERVA_MESES = meses; await e.sol(10, null, SECRETOS); await e.est(30); await e.marca(10, "contratado"); await e.marcaEst(30, "contratado"); assert.equal((await e.lista()).length, 2); await vence(e); assert.deepEqual(await e.lista(), []); for (const t of ["clientes", "solicitudes", "comparativas"]) assert.equal(e.db.prepare(`SELECT count(*) n FROM ${t}`).get().n, 0); }
+});
+
+test("encendido, queda lo básico de los contratados y nada de los demás", async () => {
+  const e = await monta(), { sol, est, marca, marcaEst, lista, pide, db, env } = e; env.CONSERVA_MESES = "24";
+  await sol(10, U(1), SECRETOS); await sol(11, U(1), SECRETOS); await sol(12, null, SECRETOS); await sol(13); await est(30, CANAL); await est(31, CANAL, { solicitud: U(10) }); await est(32);
+  await marca(10, "contratado"); await marca(11, "firma"); await marca(12, "perdido"); await marcaEst(30, "contratado", CANAL); await marcaEst(31, "contratado", CANAL);
+  await vence(e); assert.deepEqual((await lista()).sort(), ["Estudio30", "Persona10"]); assert.deepEqual((await lista("", CANAL)).sort(), ["Estudio30", "Persona10"]); assert.deepEqual(await lista("", OTRO), []);
+  const todo = JSON.stringify(db.prepare("SELECT * FROM clientes").all()); for (const x of ["12345678Z", "ES91", "SECRETA", "ES0021", "Secreta"]) assert.ok(!todo.includes(x), x);
+  const c = db.prepare("SELECT * FROM clientes WHERE id = ?").get(U(10)); assert.equal(c.telefono, "600000000"); assert.equal(c.canal, U(1)); assert.ok(c.permanencia > c.contratada); assert.equal(db.prepare("SELECT count(*) n FROM solicitudes").get().n, 0);
+  // Ni se le escribe ni sale en Apuntados, y nadie le puede activar los avisos
+  assert.ok(!(await pide(JEFE, "/panel/avisos/personas")).t.includes("Persona10")); const u = `/panel/clientes/${U(10)}`, f = (await pide(JEFE, u)).t; assert.match(f, /No pidió avisos/); assert.ok(!f.includes("Volver a avisarle"));
+  assert.equal((await pide(JEFE, `${u}/estado`, { datos: { a: "avisar" } })).estado, 403); assert.equal((await pide(CANAL, `${u}/borrar`, { datos: { x: "1" } })).estado, 403); assert.equal((await pide(OTRO, u)).estado, 404);
+  // Otra vuelta no cambia nada, y al cumplirse el plazo se borra
+  await vence(e); assert.equal((await lista()).length, 2); db.prepare("UPDATE clientes SET contratada = '2020-01-01' WHERE id = ?").run(U(10)); await caducan(env); assert.deepEqual(await lista(), ["Estudio30"]);
+  await pide(JEFE, `/panel/clientes/${U(30)}/borrar`, { datos: { x: "1" } }); assert.deepEqual(await lista(), []);
+});
+
+test("encendido, borrar a mano borra de verdad y quien tiene ficha de avisos no se repite", async () => {
+  const e = await monta(), { sol, ficha, marca, lista, pide, db, env } = e; env.CONSERVA_MESES = "24"; await sol(10); await sol(11, null, SECRETOS); ficha(20, 11); await sol(12); ficha(21, 12);
+  await marca(10, "contratado"); await pide(JEFE, `/panel/${U(10)}/borrar`, { datos: { x: "1" } }); await marca(11, "contratado"); await vence(e);
+  assert.deepEqual(await lista(), ["Ficha20"]); const c = () => db.prepare("SELECT * FROM clientes WHERE id = ?").get(U(20)); assert.ok(c().contratada && c().tarifa.includes("Cia"));
+  // Se da de baja de los avisos: pierde el permiso y el consumo, y sigue como cliente. Quien no contrató se borra
+  assert.match((await pide(null, "/baja/" + "0".repeat(32))).t, /Ya no estás/); db.prepare("UPDATE clientes SET token = ? WHERE id = ?").run("a".repeat(32), U(20)); db.prepare("UPDATE clientes SET token = ? WHERE id = ?").run("b".repeat(32), U(21));
+  assert.match((await pide(null, "/baja/" + "a".repeat(32))).t, /datos básicos de tu contrato/); for (const x of ["a", "b"]) await pide(null, "/baja/" + x.repeat(32), { datos: { x: "1" } });
+  assert.deepEqual(await lista(), ["Ficha20"]); assert.equal(c().consumo, null); assert.ok(!c().consentimiento.includes("texto")); assert.equal(db.prepare("SELECT count(*) n FROM clientes").get().n, 1); assert.match((await pide(null, "/baja/" + "a".repeat(32))).t, /Ya no estás/);
+});
+
+test("encendido, un estudio no toca la ficha ni la solicitud de otro canal, y no repite a quien ya está guardado", async () => {
+  const e = await monta(), { sol, ficha, est, marca, marcaEst, lista, db, env } = e; env.CONSERVA_MESES = "24";
+  await sol(10, U(3)); ficha(20, 10, U(3)); await sol(11, U(3)); await sol(12, U(1));
+  await est(30, CANAL, { solicitud: U(10) }); await est(31, CANAL, { solicitud: U(11) }); for (const n of [30, 31]) await marcaEst(n, "contratado", CANAL); await marca(12, "contratado"); await vence(e);
+  assert.equal(db.prepare("SELECT contratada FROM clientes WHERE id = ?").get(U(20)).contratada, null); assert.deepEqual(await lista("", OTRO), []); assert.deepEqual((await lista("", CANAL)).sort(), ["Estudio30", "Estudio31", "Persona12"]);
+  await est(32, CANAL, { solicitud: U(12) }); await marcaEst(32, "contratado", CANAL); await vence(e); assert.equal((await lista()).length, 3);
 });

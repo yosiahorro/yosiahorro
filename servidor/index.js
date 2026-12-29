@@ -2,7 +2,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { actualizaMercado, datosMercado } from "./mercado.js";
 import { imagenOferta, leeOferta, paginaOferta } from "./oferta.js";
-import { baja, bajasDeBrevo, caducan, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
+import { baja, bajasDeBrevo, caducan, conservaSolicitud, entra, enviaAprobados, panelAvisos, panelClientes, preparaAvisos, seguimiento, validaAvisos } from "./clientes.js";
 import { anotaSolicitud, botones, caducaAnalisis, etResultado, marcaNavegador, mide, panelAnalisis, RESULTADO, resultadoDe, suelta, viaDe } from "./analisis.js";
 import { caducanComparativas, estudio } from "./estudio.js";
 import { cajaPase, conMenu, deQuien, filtroDe, identifica, opcionesDe, panelEquipo, suyo } from "./equipo.js";
@@ -311,7 +311,10 @@ ${pase ? `<section class="cj">${pase}</section>` : ""}${crm ? `<section class="c
 export async function limpia(env, ahora = Date.now()) {
   const dias = Math.max(1, Number(env.DIAS) || 60);
   const { results } = await env.DB.prepare("SELECT id FROM solicitudes WHERE (estado = 'incompleta' AND creada < ?) OR creada < ? LIMIT 200").bind(ahora - 24 * HORA, ahora - dias * 24 * HORA).all();
-  for (const { id } of results) await borra(env, id);
+  for (const { id } of results) {
+    try { await conservaSolicitud(env, id); } catch (e) { console.error("conservar contrato", e.message); continue; } // se repite en la hora siguiente
+    await borra(env, id);
+  }
   const { results: sin } = await env.DB.prepare("SELECT * FROM solicitudes WHERE estado = 'nueva' AND avisada = 0 LIMIT 20").all();
   for (const s of sin) await avisa(env, s);
 }

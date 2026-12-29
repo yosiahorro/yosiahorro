@@ -93,3 +93,12 @@ Al publicar, incluir la conexión `LIMITE_MEDIR` y `observability` con `invocati
 - **Avisos > Apuntados** (`/panel/avisos/personas`) son todos los que marcaron la casilla, también quien solo preguntó. A todos se les sigue buscando ahorro.
 - `firma` es un valor más de `resultados.resultado`, sin migración. No cuenta como contrato. Al marcar un estudio se marca también su solicitud. Una versión anterior del servidor lo enseñaría sin nombre: antes de volver atrás, pasar los `firma` a `pendiente`.
 - Las piezas comunes de las páginas (tira de cifras, etiquetas, filas) están en `servidor/pagina.js`. Pruebas: `servidor/clientes.test.js`.
+
+## Conservar a los contratados (apagado)
+
+`CONSERVA_MESES` en `wrangler.jsonc`. Vacío o 0, todo se borra como siempre. Con un número, al borrarse sola la solicitud (`DIAS`) o el estudio (7 días) de alguien marcado como contratado queda una ficha en `clientes` con nombre, contacto, tarifa, día del contrato, permanencia y quién lo lleva. Nunca DNI, IBAN, CUPS, dirección, firma, factura ni consumo. Se borra al cumplirse los meses desde el contrato, o a mano.
+
+- La ficha no tiene permiso para avisos (`consentimiento` sin `texto`): no sale en Apuntados ni se le escribe.
+- Quien se da de baja de los avisos y tiene contrato pierde el permiso y sigue como cliente.
+- Antes de encenderlo: plazo del bufete, página de privacidad cambiada y sí de quien lleva la web. No recupera a los que ya se hayan borrado.
+- Al apagarlo no se borran de golpe las fichas ya guardadas: caen a los `MESES_SEGUIMIENTO`.

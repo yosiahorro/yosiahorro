@@ -2,6 +2,7 @@
 // En la tabla ajustes se guardan los logotipos y las ofertas escritas a mano. En comparativas, los estudios hechos, durante 7 días.
 import { anotaEstudio, marcaSolicitud, quitaEstudio, RESULTADO, resultadoDe } from "./analisis.js";
 import { deQuien, filtroDe, opcionesDe, orden, suyo } from "./equipo.js";
+import { conservaEstudios } from "./clientes.js";
 import { hoyES } from "./correo.js";
 import { contiene, hoja, palabras, uno } from "./lista.js";
 export const DIAS_COMPARATIVA = 7;
@@ -52,7 +53,10 @@ async function ofertas(req, env, p, y) {
 
 const masDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const PLAZO = DIAS_COMPARATIVA * 24 * 3600e3;
-export const caducanComparativas = (env, ahora = Date.now()) => env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+export async function caducanComparativas(env, ahora = Date.now()) {
+  await conservaEstudios(env, ahora - PLAZO);
+  return env.DB.prepare("DELETE FROM comparativas WHERE creada < ?").bind(ahora - PLAZO).run();
+}
 
 function comparativaValida(c) {
   if (!c || typeof c !== "object" || !texto(c.nombre, 60) || !texto(c.oferta, 100) || !numero(c.anual, 1e7) || !/^\d{4}-\d\d-\d\d$/.test(c.fecha) || !(c.hasta === null || /^\d{4}-\d\d-\d\d$/.test(c.hasta))) return null;
