@@ -134,7 +134,7 @@ export async function contratoDe(env, origen, e) {
   if (t.ambito === "negocio") d.titular = titularValido(e.titular);
   return Object.assign(d, paraCrm({ ...e, suministro: { ...e.direccion, potencia: e.potencia } }, d.titular, t), { oferta: titulo(t), texto: crm ? VERSION_TEXTO_CRM : VERSION_TEXTO_PANEL });
 }
-export const DE_CASA = "Las tarifas de hogar tienen que ir a nombre de una persona, no de una sociedad. Deja fuera esos suministros y haz su contrato aparte.";
+export const deCasa = () => "Las tarifas de hogar tienen que ir a nombre de una persona, no de una sociedad. Deja fuera esos suministros y haz su contrato aparte."; // función: Cloudflare no admite exportar un texto desde aquí
 async function variosDe(env, origen, e) {
   const l = e.suministros, di = e.direcciones; if (!Array.isArray(l) || !l.length || l.length > MAX_SUMINISTROS || !Array.isArray(di) || di.length !== l.length) throw new Fallo(400, "Revisa los suministros.");
   const d = valida({ ...e, tipo: "contrato", elegida: true, avisos: undefined }); delete d.avisos; delete d.comparativa; if (!d.firma) throw new Fallo(400, "Falta la firma del cliente.");
@@ -145,7 +145,7 @@ async function variosDe(env, origen, e) {
     auto ||= !tarifa.mano && crm.includes(idTarifa(tarifa));
     // Con alguno de negocio, el titular lleva sus datos. Los de hogar van a nombre de esa misma persona
     if (l.some(x => x?.tarifa?.ambito === "negocio")) d.titular ??= titularValido(e.titular);
-    if (tarifa.ambito === "hogar" && d.titular?.tipo === "sociedad") throw new Fallo(400, DE_CASA);
+    if (tarifa.ambito === "hogar" && d.titular?.tipo === "sociedad") throw new Fallo(400, deCasa());
     let x; try { x = paraCrm({ ...e, suministro: { ...di[i], potencia: s.potencia } }, d.titular, tarifa); } catch (y) { throw y instanceof Fallo && /CUPS|dirección|postal|municipio|potencia/.test(y.message) ? new Fallo(400, `${nombre}: ${y.message[0].toLowerCase()}${y.message.slice(1)}`) : y; }
     const { suministro, ...suyo } = x; if (sale.some(o => o.suministro.cups === suministro.cups)) throw new Fallo(400, `El CUPS de «${nombre}» está repetido.`);
     Object.assign(d, suyo); sale.push({ nombre, tarifa, suministro });

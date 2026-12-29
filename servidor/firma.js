@@ -4,7 +4,7 @@ import { resultadoDe } from "./analisis.js";
 import { enviaFirma } from "./correo.js";
 import { cupsValido, idTarifa, ofertas, vaAlCrm } from "./crm.js";
 import { deQuien, suyo } from "./equipo.js";
-import { abierto, borra, cifValido, CORREO, contratoDe, contratoYa, DE_CASA, Fallo, huella, ibanValido, json, nifValido } from "./index.js";
+import { abierto, borra, cifValido, CORREO, contratoDe, contratoYa, deCasa, Fallo, huella, ibanValido, json, nifValido } from "./index.js";
 import { cpValido } from "./lugar.js";
 import { et, esc, fecha } from "./pagina.js";
 import { fuentes, tarifaDeEstudio, tituloVarios } from "./tarifa.js";
@@ -59,7 +59,7 @@ export async function enlaces(req, env, url, p, y) {
     if (!c) throw new Fallo(404, "Este estudio ya no está. Vuelve a guardarlo.");
     const { ya, sigue } = await contratoYa(env, c); if (sigue) return json({ error: "Este cliente ya tiene un contrato pedido.", ir: `/panel/${ya.id}` }, 409);
     const varios = e.suministros ? await suministrosDe(env, url.origin, e) : null, tarifa = varios ? varios[0].tarifa : await tarifaDeEstudio(env, url.origin, e.tarifa, e.anual); if (!tarifa) throw new Fallo(409, "Los precios de esta oferta acaban de cambiar. Recarga la página y vuelve a elegirla.");
-    const datos = previoDe(e.datos || {}, varios ? varios.some(s => s.tarifa.ambito === "negocio") : tarifa.ambito === "negocio"), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID(), ahora = Date.now(); if (datos.tipo === "sociedad" && varios?.some(s => s.tarifa.ambito === "hogar")) throw new Fallo(400, DE_CASA);
+    const datos = previoDe(e.datos || {}, varios ? varios.some(s => s.tarifa.ambito === "negocio") : tarifa.ambito === "negocio"), id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID(), ahora = Date.now(); if (datos.tipo === "sociedad" && varios?.some(s => s.tarifa.ambito === "hogar")) throw new Fallo(400, deCasa());
     const previo = { datos, ...varios ? { suministros: varios } : { tarifa, anual: tarifa.anual, potencia: e.potencia === "mas10" ? "mas10" : "hasta10" }, estudio: (await resultadoDe(env, c.id))?.id, via: ya ? JSON.parse(ya.datos).via : { origen: "panel" }, tiene: [] };
     await env.DB.batch([env.DB.prepare("INSERT INTO solicitudes (id, tipo, modo, creada, token, datos, canal) VALUES (?, 'contrato', ?, ?, ?, '{}', ?)").bind(id, env.MODO, ahora, await huella(token), c.canal),
       env.DB.prepare("INSERT INTO firmas (solicitud, modo, canal, copia, nombre, correo, oferta, creada, caduca, previo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, env.MODO, c.canal, c.id, datos.nombre, datos.correo, varios ? tituloVarios(varios) : `${tarifa.datos.compania}, ${tarifa.datos.tarifa}`, ahora, ahora + PLAZO, JSON.stringify(previo))]);
